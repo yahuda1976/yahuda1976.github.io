@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.32.3
+// @version      7.32.4
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -43,7 +43,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.32.3";
+  const VER = "7.32.4";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -428,6 +428,16 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const tribeSeen = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0] || 0;
     return { list, tribe: tribeSeen };
   }
+  // 7.32.4: yeni oyunda daha asker yokken ırkı köy resminin sınıfından oku (tribe3, gaul …)
+  function readTribeCls(doc) {
+    const W = { roman: 1, teuton: 2, gaul: 3, egyptian: 6, hun: 7, spartan: 8 }, c = {};
+    const box = doc.querySelector("#villageContent, #village_map, #resourceFieldContainer"); if (!box) return 0;
+    for (const e of [box].concat([...box.querySelectorAll("[class]")])) {
+      const m = (e.getAttribute("class") || "").toLowerCase().match(/(?:^|\s)(?:tribe([123678])|(roman|teuton|gaul|egyptian|hun|spartan)s?)(?=\s|$)/);
+      if (m) { const t = m[1] ? +m[1] : W[m[2]]; c[t] = (c[t] || 0) + 1; }
+    }
+    return +Object.keys(c).sort((a, b) => c[b] - c[a])[0] || 0;
+  }
   function absorb(doc, live, source) {
     const at = now();
     const kind = live ? pageKind() : source;
@@ -441,6 +451,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const fields = kind === "fields" ? readFields(doc) : null;
     const slots = kind === "village" ? readSlots(doc) : null;
     const troops = kind === "fields" ? readTroops(doc) : null;
+    const tcls = (kind === "fields" || kind === "village") && !DB.run.tribeSeen ? readTribeCls(doc) : 0;
     mutate((d) => {
       settleSingle(d, vl.list);
       // köy listesi: isim ve koordinat
@@ -461,6 +472,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         o.troopsMax = o.troopsMax || {};
         for (const k in troops.list) { const [t, u] = k.split(":").map(Number); const m = o.troopsMax[t] || (o.troopsMax[t] = {}); m[u] = Math.max(m[u] || 0, troops.list[k]); }
       }
+      if (tcls && !d.run.tribeSeen) d.run.tribeSeen = tcls;
       if (live) d.activeDid = did;
     });
     return did;
@@ -4636,7 +4648,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // Taşma: tek kaynak dolup diğerleri azsa NPC (altın açıksa) ya da fazlayı başka köye gönder
   function overflowAct() {
     const c = cfg(); if (!c.ofOn || DB.run.job || !c.running || !haveLockCached || atkHold()) return;
-    if (c.npcOn && c.npcHub && !(c.hubDid && DB.villages[c.hubDid]) && !DB.run.npcHubWarn) { mutate((d) => { d.run.npcHubWarn = 1; }); log("warn", "🪙 NPC takası sadece merkez köyde yapılır ama merkez köy seçilmemiş: köyün Pazar bölümünden 'Bu köy başkent' düğmesini aç"); }
+    if (c.npcOn && c.npcHub && !(c.hubDid && DB.villages[c.hubDid]) && DB.run.hubAuto && !DB.run.npcHubWarn) { mutate((d) => { d.run.npcHubWarn = 1; }); log("warn", "🪙 NPC takası sadece merkez köyde yapılır ama merkez köy seçilmemiş: köyün Pazar bölümünden 'Bu köy başkent' düğmesini aç"); }
     for (const did in DB.villages) {
       const v = DB.villages[did]; const s = v.stock; if (!s || now() - (v.stockAt || 0) > 30 * MIN) continue;
       if ((v.ofActAt || 0) > now()) continue;
