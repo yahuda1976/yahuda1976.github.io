@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.32.1
+// @version      7.32.2
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -43,7 +43,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.32.1";
+  const VER = "7.32.2";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1207,13 +1207,18 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const activeGoals = (v) => prepBusy(v) ? goals(v).filter((g) => g.u === 10 && prepOf(v).st === "s" && goalOn(v, g)) : goals(v).filter((g) => goalOn(v, g));
   // 7.12: Galya: Haeduan basılmaya başlayınca Toytat Şimşeği eğitimi durur (eldekiler yağmaya devam eder)
   const haeduanOn = (v) => tribe() === 3 && goals(v).some((x) => x.u === 6 && goalOn(v, x)) && unitCount(v, 6) > 0;
-  const trainable = (v, g) => !(g.u === 4 && haeduanOn(v)) && (!reqMissing(v, g.u).length || (g.u < 9 && (v.resOk || {})[g.u])) && !bldMissing(v, g.u) && !(v.needRes && v.needRes[g.u]) && !((v.resWait || {})[g.u] > now());
+  // 7.32.2: eksik olan sadece Akademi/Demirci ise ve hiç bakılmadıysa birlik zaten araştırılmış olabilir: Kışla/Ahır'a girip kutusuna bakılır
+  const mayKnow = (v, u) => (v.resOk || {})[u] == null && !bldMissing(v, u) && Object.keys(UNITS[u].r).every((g) => +g === 13 || +g === 22 || lvOf(villageState(v), altG(villageState(v), g)) >= UNITS[u].r[g]);
+  // Yeni köy hazırlığı başlamak üzere: en yeni köyde kaynak askere gitmesin
+  const prepSoon = (v) => { try { const n = prepVils(); if (!cfg().prepOn || !cfg().running || DB.run.prep || !n.length || DB.run.prepOff === n.length || DB.villages[n[n.length - 1]] !== v || planOf(v) === "kapali") return false; const l = cpLeft(); return l != null && l <= cfg().prepH * 60 * MIN; } catch (e) { return false; } };
+  const trainable = (v, g) => !(g.u === 4 && haeduanOn(v)) && (!reqMissing(v, g.u).length || (g.u < 9 && ((v.resOk || {})[g.u] || mayKnow(v, g.u)))) && !bldMissing(v, g.u) && !(v.needRes && v.needRes[g.u]) && !((v.resWait || {})[g.u] > now());
   // 7.31: kuyruğu daha kısa olan binadan basılır, böylece ne Kışla ne Ahır boş kalır
   const qLeft = (v, u) => Math.max(0, ((v.qEnd || {})[UNITS[u].b] || 0) - now());
   const byQueue = (v) => (a, b) => (Math.abs(qLeft(v, a.u) - qLeft(v, b.u)) > 10 * MIN ? qLeft(v, a.u) - qLeft(v, b.u) : (a.u === v.lastU) - (b.u === v.lastU));
   function queueRead(did, u) {
     let m = 0; for (const t of $$("#build table")) for (const e of $$("td, .timer", t)) { const q = clean(e.textContent || "").trim().match(/^(\d+):(\d\d):(\d\d)$/); if (q) m = Math.max(m, (+q[1] * 3600 + +q[2] * 60 + +q[3]) * 1000); }
-    vset(did, (o) => { o.qEnd = Object.assign({}, o.qEnd, { [UNITS[u].b]: now() + m }); });
+    const has = $$('#build input[name^="t"]').map((e) => +((e.getAttribute("name") || "").match(/^t(\d+)$/) || [])[1]).filter((n) => n > 0 && n < 9);
+    vset(did, (o) => { o.qEnd = Object.assign({}, o.qEnd, { [UNITS[u].b]: now() + m }); if (has.length) { o.resOk = o.resOk || {}; o.needRes = o.needRes || {}; for (const n of has) { o.resOk[n] = 1; o.needRes[n] = 0; } } });
   }
   const activeGoal = (v) => { const A = activeGoals(v); const R = A.filter((g) => trainable(v, g)); const L = R.length ? R : A; return L.slice().sort(byQueue(v))[0] || null; };
   // Köşk yerine Saray varsa yerleşimci/reis Saray'da
@@ -1249,7 +1254,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
 
   // --- EĞİTİM
-  const canTrain = (v) => (!v.trainOff || prepBusy(v)) && !starving(v) && activeGoals(v).some((g) => trainable(v, g));
+  const canTrain = (v) => (!v.trainOff || prepBusy(v)) && !prepSoon(v) && !starving(v) && activeGoals(v).some((g) => trainable(v, g));
   const tarlaTurn = (v) => planOf(v) === "askertarla" && v.turn === "tarla" && cfg().buildOn && now() - (v.turnAt || 0) < 45 * MIN;
   function trainDue() {
     if (job() && job().type === "train") return 0;
@@ -1306,7 +1311,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       setJob(null); goHome(); return;
     }
     if (!inp) {
-      if (!U.noRes) { vset(j.did, (o) => { o.needRes = o.needRes || {}; o.needRes[j.u] = 1; o.trainNote = U.n + " araştırılmamış, Akademi'ye gidilecek"; }); log("info", U.n + " araştırılmamış, araştırma sırasına alındı"); }
+      if (!U.noRes && reqMissing(v, j.u).length) { vset(j.did, (o) => { o.resOk = o.resOk || {}; o.resOk[j.u] = 0; o.trainNext = 0; o.trainNote = U.n + " daha araştırılmamış"; }); }
+      else if (!U.noRes) { vset(j.did, (o) => { o.needRes = o.needRes || {}; o.needRes[j.u] = 1; o.trainNote = U.n + " araştırılmamış, Akademi'ye gidilecek"; }); log("info", U.n + " araştırılmamış, araştırma sırasına alındı"); }
       else vset(j.did, (o) => { o.trainNext = now() + 20 * MIN; o.trainNote = U.n + " eğitim kutusu yok"; });
       setJob(null); goHome(); return;
     }
@@ -2411,7 +2417,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       if (!cfg().prepOn || !cfg().running || !n || DB.run.prepOff === n) return;
       const l = cpLeft(); if (l == null || l > cfg().prepH * 60 * MIN) return;
       if ((DB.run.prepTry || 0) > now()) return;
-      if (!prepStart()) mutate((d) => { d.run.prepTry = now() + 10 * MIN; });
+      if (!prepStart()) { const nv = DB.villages[prepVils().pop()]; mutate((d) => { d.run.prepTry = now() + (nv && !nv.slots ? 15000 : 10 * MIN); }); } // köyün içi daha okunmadıysa hemen tekrar bak
       return;
     }
     const v = DB.villages[P.did], home = settlersHome(v);
