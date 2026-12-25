@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.33.0
+// @version      7.34.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -43,7 +43,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.33.0";
+  const VER = "7.34.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -5637,8 +5637,95 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     else r.appendChild(tap(el("div", "flex:none;padding:8px 10px;border-radius:12px;font-weight:700;font-size:12px;color:#e2e8f0;background:#334155", String(c[k])), () => { const a = prompt(label, c[k]); if (a != null && /^\d{1,2}:\d{2}$/.test(a.trim())) setVal2(k, a.trim()); }));
     return r;
   }
+  // ================================================================== 7.34: YEDEK. Eski cihazda öğrenilenleri yenisine taşır, ikisini birleştirir
+  function backupMake() {
+    const db = JSON.parse(JSON.stringify(load())); db.log = []; const run = {};
+    for (const k of ["skip", "lossSeen", "prepOff", "gday", "tribeSeen"]) if (db.run[k] != null) run[k] = db.run[k];
+    for (const d in db.villages) for (const k of ["incoming", "starveLog", "ofActAt"]) delete db.villages[d][k];
+    const L = JSON.parse(JSON.stringify(OAS)); delete L.job; delete L.scout; saveBook();
+    return { betty: 1, host: HOST, ver: VER, at: now(), id: Math.random().toString(36).slice(2, 12), db: { cfg: db.cfg, villages: db.villages, run }, oas: L, book: BOOK, ina: INA };
+  }
+  const addNum = (a, b) => { if (b == null) return a; if (a == null) return b; if (typeof a === "number" && typeof b === "number") return a + b; if (Array.isArray(a) && Array.isArray(b)) return Array.from({ length: Math.max(a.length, b.length) }, (_, i) => addNum(a[i], b[i])); if (typeof a === "object" && typeof b === "object") { const o = Object.assign({}, a); for (const k in b) o[k] = addNum(o[k], b[k]); return o; } return a; };
+  function backupMerge(B) {
+    const newer = (a, b, f) => (!a ? b : !b ? a : f(a) >= f(b) ? a : b); const sum = { oas: 0, book: 0, ina: 0 };
+    // yağma hedefleri: burada olan bilgi güncel kalır, eskiden öğrenilenler (kaç asker yetiyor, savunması ne) eklenir
+    OAS.list = OAS.list || {};
+    for (const k in (B.oas || {}).list || {}) {
+      const o = B.oas.list[k], c = OAS.list[k]; sum.oas++; if (!c) { OAS.list[k] = o; continue; }
+      for (const q of ["last", "sent", "su", "rep", "nNext", "lastEv"]) if (o[q]) { const m = Object.assign({}, o[q], c[q] || {}); if (q === "last") for (const d in o[q]) m[d] = Math.max(o[q][d] || 0, (c[q] || {})[d] || 0); c[q] = m; }
+      const rn = (c.raids || 0) + (o.raids || 0);
+      for (const q in o) if (c[q] === undefined) c[q] = o[q];
+      c.wallN = Math.max(c.wallN || 0, o.wallN || 0) || undefined; c.pause = Math.max(c.pause || 0, o.pause || 0); c.raids = rn; if (o.manual) c.manual = o.manual;
+    }
+    OAS.at = OAS.at || (B.oas || {}).at || 0;
+    OAS.defs = OAS.defs || {}; for (const k in (B.oas || {}).defs || {}) OAS.defs[k] = newer(OAS.defs[k], B.oas.defs[k], (x) => x[2] || 0);
+    OAS.guard = OAS.guard || {}; for (const k in (B.oas || {}).guard || {}) OAS.guard[k] = Math.max(OAS.guard[k] || 0, B.oas.guard[k] || 0);
+    // defter: iki cihazın sayıları toplanır
+    if (B.book) {
+      const b = B.book, c = BOOK; sum.book = Object.values(b.d || {}).reduce((a, D) => a + (D.n || 0), 0);
+      c.since = Math.min(c.since || now(), b.since || now());
+      for (const q of ["h", "u", "d", "tm"]) c[q] = addNum(c[q] || {}, b[q] || {});
+      c.t = c.t || {}; for (const k in b.t || {}) { const x = b.t[k], y = c.t[k]; if (!y) { c.t[k] = x; continue; } const last = (y.at || 0) >= (x.at || 0) ? y : x, m = Object.assign({}, last); for (const q of ["c", "n", "l", "s", "x", "f"]) m[q] = (x[q] || 0) + (y[q] || 0); m.h = addNum(x.h || {}, y.h || {}); c.t[k] = m; }
+      c.roll = c.roll || { o: [], p: [] }; for (const q of ["o", "p"]) c.roll[q] = (c.roll[q] || []).concat((b.roll || {})[q] || []).slice(0, 40);
+      c.rb = c.rb || {}; for (const q in b.rb || {}) c.rb[q] = (c.rb[q] || []).concat(b.rb[q] || []).slice(0, 15);
+      c.atk = (c.atk || []).concat(b.atk || []).filter((x, i, a) => a.findIndex((y) => y[0] === x[0] && y[1] === x[1]) === i).sort((x, y) => y[0] - x[0]).slice(0, 100);
+    }
+    // günlük nüfus geçmişi: kim büyümüyor (inaktif)
+    if (B.ina && B.ina.hist) {
+      const same = B.ina.day === INA.day, J = (o, c) => (same || !c || !c.length ? o || [] : (o || []).concat(c.slice(-1))).slice(-6);
+      if (!Object.keys(INA.hist || {}).length) INA = B.ina;
+      else { for (const k in B.ina.hist) { const o = B.ina.hist[k], c = INA.hist[k]; if (!c) continue; if ((o.p || []).length >= (c.p || []).length) c.p = J(o.p, c.p); if (o.kick && !c.kick) c.kick = o.kick; }
+        INA.tot = INA.tot || {}; for (const u in B.ina.tot || {}) if (INA.tot[u] && (B.ina.tot[u] || []).length >= INA.tot[u].length) INA.tot[u] = J(B.ina.tot[u], INA.tot[u]); }
+      sum.ina = Object.keys(B.ina.hist).length;
+    }
+    // ayarlar ve köylere verdiğin kararlar
+    mutate((d) => {
+      const own = ["zoom", "vpW", "running", "observer", "userPause"], C = (B.db || {}).cfg || {}; for (const k in C) if (own.indexOf(k) < 0) d.cfg[k] = C[k];
+      const PICK = ["plan", "goals", "goalAuto", "autoGoal", "autoPair", "routes", "raidOn", "raidU", "trainOff", "smithy", "shipTo", "shipOff", "evadeOff", "fdOn", "fdDone", "cel"];
+      for (const did in (B.db || {}).villages || {}) {
+        const o = B.db.villages[did], c = d.villages[did]; if (!c) continue; // artık senin olmayan köy alınmaz
+        for (const k of PICK) if (o[k] !== undefined) c[k] = o[k];
+        for (const k of ["resOk", "smithLv"]) if (o[k]) c[k] = Object.assign({}, o[k], c[k] || {});
+        if (o.troopsMax) { c.troopsMax = c.troopsMax || {}; for (const t in o.troopsMax) { const m = c.troopsMax[t] = c.troopsMax[t] || {}; for (const u in o.troopsMax[t]) m[u] = Math.max(m[u] || 0, o.troopsMax[t][u] || 0); } }
+        if (o.settleTo && !c.settleTo) c.settleTo = o.settleTo;
+        c.buildNext = 0; c.trainNext = 0; c.raidNext = 0;
+      }
+      if (d.cfg.hubDid && !d.villages[d.cfg.hubDid]) d.cfg.hubDid = "";
+      const R = (B.db || {}).run || {}; d.run.skip = Object.assign({}, R.skip || {}, d.run.skip || {}); d.run.lossSeen = (d.run.lossSeen || []).concat(R.lossSeen || []).slice(0, 100);
+      if (R.prepOff != null && d.run.prepOff == null) d.run.prepOff = R.prepOff; if (R.tribeSeen && !d.run.tribeSeen) d.run.tribeSeen = R.tribeSeen;
+      if (R.gday && d.run.gday && R.gday.day === d.run.gday.day) for (const q of ["inst", "npc"]) d.run.gday[q] = (d.run.gday[q] || 0) + (R.gday[q] || 0);
+      d.run.setupDone = true; d.run.hubAuto = 1; d.run.defScan = d.run.defScan || now(); d.run.bk = (d.run.bk || []).concat([B.id]).slice(-10);
+    });
+    saveOas(); saveBook(); saveIna();
+    return sum;
+  }
+  const APP = () => window.BettyApp || null, OLDAPP = "Bu tuş uygulamanın yeni sürümünde çalışır. Claude'dan yeni uygulamayı iste.";
+  function backupSave() {
+    const B = backupMake(), t = JSON.stringify(B), d = new Date(), name = "betty-yedek-" + HOST.split(".")[0] + "-" + two(d.getDate()) + two(d.getMonth() + 1) + "-" + two(d.getHours()) + two(d.getMinutes()) + ".json", A = APP();
+    if (A && !A.save) { alert(OLDAPP); return; }
+    if (A) { const r = String(A.save(name, t)); if (r !== "ok") { alert("Yedek kaydedilemedi: " + r); return; } }
+    else { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([t], { type: "application/json" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000); }
+    log("ok", "💾 Yedek alındı: " + name + " (İndirilenler klasöründe)"); render();
+    alert("Yedek hazır: " + name + "\n\nİndirilenler (Download) klasöründe duruyor.");
+  }
+  function backupLoad(t) {
+    let B = null; try { B = JSON.parse(t); } catch (e) { /* bozuk */ }
+    if (!B || B.betty !== 1 || !B.db) { alert("Bu dosya Betty yedeği değil."); return; }
+    if (B.host !== HOST) { alert("Bu yedek başka oyunun: " + B.host + "\nBurada açık olan: " + HOST + "\n\nÖnce üstten doğru oyunu seç."); return; }
+    if ((DB.run.bk || []).indexOf(B.id) >= 0) { alert("Bu yedek zaten yüklenmiş."); return; }
+    if (!confirm("Yedek yüklensin mi?\n" + dm(B.at) + " tarihli · " + Object.keys((B.oas || {}).list || {}).length + " hedef\n\nBurada öğrenilenler silinmez, ikisi birleştirilir. Ayarlar yedekten alınır.")) return;
+    const s = backupMerge(B); log("ok", "📂 Yedek yüklendi: " + s.oas + " hedef, " + fmtN(s.book) + " yağmanın dersi, " + s.ina + " köyün nüfus geçmişi buradakilerle birleştirildi");
+    alert("Tamam: yedek yüklendi, ikisi birleştirildi."); location.href = "/dorf1.php";
+  }
+  window.__bettyImport = backupLoad;
+  function backupPick() {
+    const A = APP(); if (A) { if (!A.pick) { alert(OLDAPP); return; } A.pick(); return; }
+    const i = document.createElement("input"); i.type = "file"; i.accept = ".json,application/json,text/plain"; i.style.display = "none"; document.body.appendChild(i);
+    i.addEventListener("change", () => { const f = i.files[0]; if (f) f.text().then(backupLoad); i.remove(); }); i.click();
+  }
   function viewSettings(b) {
     const c = cfg();
+    { const g = el("div", "display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px"); g.appendChild(btn("💾 Yedek al", "#0f766e", backupSave)); g.appendChild(btn("📂 Yedek yükle", "#1d4ed8", backupPick)); b.appendChild(g); b.appendChild(el("div", "font-size:11.5px;color:#94a3b8;margin:0 4px 12px", "Telefon değiştirince Betty'nin öğrendiklerini taşır. Eski cihazda yedek al, yenisinde yükle.")); }
     b.appendChild(el("div", "font-size:12px;color:#94a3b8;margin:0 4px 10px", "Bu ayarlar bütün köyler için geçerli. Köye özel ayarlar köyün sayfasında."));
     for (const [key, ic, title, rows] of SGROUPS) {
       const bools = rows.filter((x) => x[2] === "bool"); const on = bools.filter((x) => c[x[0]]).length;
