@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.32.4
+// @version      7.33.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -43,7 +43,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.32.4";
+  const VER = "7.33.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -145,6 +145,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     smAuto: true, smMinTroops: 100, smMinFill: 70, orMin: 2, orLostH: 6,
     evOn: true, evRes: true, evLead: 15, evHero: true,
     orHunt: false, huntRatio: 50, invOn: true, invMinWait: 10,
+    scOn: true, scMax: 19, scH: 8, scKeep: 12,
     gfOn: false, glOn: true, glEvery: 4, gfEvery: 15, gfSkipLost: true, gfLostH: 6,
     orOn: true, oMaxMin: 20, orRadius: 30, orUnit: 0, orEmpty: 3, orMaxSend: 9999, orMaxLoss: 5, orEvery: 10, orScanH: 6, orFillAll: false,
     shipOn: true, shipKeep: 30, shipMin: 1000, shipEvery: 30, settleOn: true, findR: 30, prepOn: true, prepH: 24,
@@ -1280,7 +1281,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const did = pickVillage("trainNext", (v) => canTrain(v) && !tarlaTurn(v)); if (!did) return;
       const V0 = DB.villages[did]; const g = activeGoals(V0).filter((x) => trainable(V0, x)).sort(byQueue(V0))[0];
       if (!g) return;
-      j = { type: "train", did, u: g.u, step: "go", t: now(), n: 0 }; setJob(j);
+      const sc = scWant(did, V0); if (sc) vset(did, (o) => { o.scAt = now(); });
+      j = { type: "train", did, u: sc ? scU() : g.u, step: "go", t: now(), n: 0 }; if (sc) j.sc = 1; setJob(j);
     }
     mutate((d) => { if (d.run.job) d.run.job.n = (d.run.job.n || 0) + 1; });
     if (j.n > 8) { vset(j.did, (o) => { o.trainNext = now() + 10 * MIN; }); setJob(null); log("warn", "Eğitim işi uzadı, bırakıldı"); return; }
@@ -1290,7 +1292,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const sum = curStockSum();
       const per = U.c ? U.c[0] + U.c[1] + U.c[2] + U.c[3] : 100;
       if (sum != null && j.pre - sum >= 0.5 * j.k * per) {
-        vset(j.did, (o) => { const g = (o.goals || []).find((x) => x.u === j.u && (!x.n || (x.done || 0) < x.n)); if (g) g.done = (g.done || 0) + j.k; o.trainNext = now() + rnd(cfg().trainMin, cfg().trainMax) * MIN; o.trainNote = j.k + " " + U.n + " eğitime verildi"; o.lastU = j.u; o.resOk = o.resOk || {}; o.resOk[j.u] = 1; if (j.k >= 20) DB.run.dq20Day = new Date().toDateString(); o.turn = "tarla"; o.turnAt = now(); o.buildNext = 0; });
+        vset(j.did, (o) => { const g = (o.goals || []).find((x) => x.u === j.u && (!x.n || (x.done || 0) < x.n)); if (g) g.done = (g.done || 0) + j.k; o.trainNext = now() + rnd(cfg().trainMin, cfg().trainMax) * MIN; o.trainNote = j.k + " " + U.n + " eğitime verildi"; if (!j.sc) o.lastU = j.u; o.resOk = o.resOk || {}; o.resOk[j.u] = 1; if (j.k >= 20) DB.run.dq20Day = new Date().toDateString(); o.turn = "tarla"; o.turnAt = now(); o.buildNext = 0; });
         setJob(null); log("ok", "⚔️ " + (v.name || j.did) + ": " + j.k + " " + U.n + " eğitime verildi" + (() => { const V2 = DB.villages[j.did] || {}, B = [...new Set(activeGoals(V2).map((x) => UNITS[x.u].b))].filter((b) => (V2.qEnd || {})[b] != null); return B.length > 1 ? " · sıra: " + B.map((b) => bname(b) + " " + dur(Math.max(0, V2.qEnd[b] - now()))).join(", ") : ""; })()); return;
       }
       if (now() - j.t > 30000) { vset(j.did, (o) => { o.trainNext = now() + 10 * MIN; o.trainNote = "Eğitim doğrulanamadı"; }); setJob(null); log("warn", U.n + ": eğitim doğrulanamadı"); }
@@ -1300,7 +1302,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (!jobStep("train", j.did, "/build.php?gid=" + altG(villageState(v), U.b))) return;
     await sleep(rnd(800, 1600));
     // 7.32.1: basmadan önce saate bak: öbür binanın sırası daha kısaysa (ya da saati hiç okunmadıysa) burada basma, oraya geç
-    if (j.u !== 10 && (j.sw || 0) < 2) {
+    if (j.u !== 10 && !j.sc && (j.sw || 0) < 2) {
       queueRead(j.did, j.u);
       const V1 = DB.villages[j.did], mine = qLeft(V1, j.u), rd = V1.qEnd || {};
       const o2 = activeGoals(V1).filter((x) => x.u !== 10 && UNITS[x.u].b !== U.b && trainable(V1, x)).sort(byQueue(V1))[0];
@@ -1335,10 +1337,10 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const g = goals(v).find((x) => x.u === j.u && goalOn(v, x));
     let left = g && g.n ? g.n - (g.done || 0) : 1e9;
     if (g && g.ratio) left = Math.min(left, Math.max(1, Math.floor(unitCount(v, g.ratio.of) / Math.max(1, g.ratio.per)) - unitCount(v, g.u)));
-    let k = Math.min(can, left, cfg().batchMax);
+    let k = Math.min(can, left, cfg().batchMax, j.sc ? 3 : 1e9);
     // Günlük görev: günde bir kez tek seferde 20 asker (ayrı ayrı 20 sayılmıyor)
-    if (cfg().dq20 && DB.run.dq20Day !== new Date().toDateString() && can >= 20 && left >= 20 && k < 20) k = 20;
-    const need = j.u === 10 ? 1 : Math.min(cfg().batchMin, left);
+    if (cfg().dq20 && !j.sc && DB.run.dq20Day !== new Date().toDateString() && can >= 20 && left >= 20 && k < 20) k = 20;
+    const need = j.u === 10 || j.sc ? 1 : Math.min(cfg().batchMin, left);
     if (k < Math.max(1, need)) {
       const w = U.c ? Math.min(30 * MIN, Math.max(cfg().trainMin * MIN, etaMs(U.c.map((c) => c * need), Object.assign({}, v, { stock: s, stockAt: now() })))) : 15 * MIN;
       vset(j.did, (o) => { o.trainNext = now() + w; o.trainNote = need + " " + U.n + " için kaynak bekleniyor (~" + dur(w) + ")"; });
@@ -1581,7 +1583,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       list[k] = Object.assign({}, old, o, { seen: now() }); if (!hasBeast(o) && /^hayvan/.test(old.note || "")) { list[k].pause = 0; list[k].note = ""; }
     }
     for (const k in OAS.list) if (OAS.list[k].kind === "inact" && !list[k]) list[k] = OAS.list[k];
-    OAS = { list, at: now(), defs: OAS.defs, guard: OAS.guard }; saveOas();
+    OAS = { list, at: now(), defs: OAS.defs, guard: OAS.guard, scout: OAS.scout }; saveOas();
     vsetAll((o) => { o.raidNext = 0; }); // yeni vahalar bulundu: beklemeden yağmaya bak
     const free = Object.values(list).filter((o) => o.free).length;
     log("ok", "🗺️ Vaha taraması bitti: " + Object.keys(list).length + " vaha (" + free + " boşta), yarıçap " + R);
@@ -1758,16 +1760,17 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
   // Kayıplı raporda savunma tarafında asker var mıydı? 0: yok (kayıp surdan/çitten), sayı: var, null: görünmüyor
   async function reportInfo(href) {
-    const u = new URL(href, location.origin + "/report/offensive"), doc = await fetchDoc(u.pathname + u.search), tx = (e) => clean(e.textContent || "").replace(/\s+/g, "").trim(), out = { dead: null, def: null, D: null, k: null };
-    const T = [], N = /^(\d[\d.,]*|\?)$/;
+    const u = new URL(href, location.origin + "/report/offensive"), doc = await fetchDoc(u.pathname + u.search), tx = (e) => clean(e.textContent || "").replace(/\s+/g, "").trim(), out = { dead: null, def: null, D: null, k: null, df: [] };
+    const T = [], IC = [], N = /^(\d[\d.,]*|\?)$/;
     for (const t of $$("table", doc)) {
-      const rows = $$("tr", t).filter((tr) => tr.closest("table") === t).map((tr) => $$("td", tr).filter((e) => e.closest("table") === t).map(tx)); const R = rows.filter((q) => q.length >= 10 && q.every((x) => N.test(x))); if (R.length) T.push(R);
+      const rows = $$("tr", t).filter((tr) => tr.closest("table") === t).map((tr) => $$("td", tr).filter((e) => e.closest("table") === t).map(tx)); const R = rows.filter((q) => q.length >= 10 && q.every((x) => N.test(x))); if (R.length) { T.push(R); const uc = ((($("img.unit, .unit", t) || { getAttribute: () => "" }).getAttribute("class") || "").match(/\bu(\d+)\b/) || [])[1]; IC.push(uc ? Math.floor((+uc - 1) / 10) + 1 : 0); }
       const S = rows.filter((q) => q.length === 2 && q.every((x) => /^\d[\d.,]*$/.test(x))); if (out.D == null && S.length >= 3) out.D = num(S[0][1]);
     }
     if (T.length) out.dead = T[0][1] ? T[0][1].reduce((a, x) => a + (num(x) || 0), 0) : null;
     if (T.length > 1 && !T.slice(1).some((R) => R[0].includes("?"))) out.def = T.slice(1).reduce((a, R) => a + R[0].reduce((b, x) => b + (num(x) || 0), 0), 0);
     const ids = $$('a[href*="d="]', doc).map((a) => ((a.getAttribute("href") || "").match(/(?:map|karte)[^?]*\?(?:[^#]*&)?d=(\d+)/) || [])[1]).filter(Boolean).map(Number), id = ids[1]; // 1.: benim köyüm, 2.: hedef
     if (id) { const row = Math.floor((id - 1) / WORLD), x = id - row * WORLD - 201, y = 200 - row; out.k = x + "|" + y; }
+    if (out.def != null) out.df = T.slice(1).map((R, i) => ({ t: IC[i + 1], r: R[0].map((x) => num(x) || 0) }));
     out.n = T.length; return out;
   }
   async function reportDef(r) {
@@ -1798,12 +1801,15 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const c = cfg(), u = (L.su || {})[did] || u0 || 4, n = (L.sent || {})[did] || 0; for (const q of ["rep", "nNext"]) L[q] = L[q] || {};
     { const v = DB.villages[did] || {}, tw = DB.run.truceW || DB.run.truce, at = ((L.last || {})[did] || 0) + (v.x != null ? travelMin(u, dist(L, v)) : 0) * MIN; if (tw && at > tw.from && at < tw.to) { L.rep[did] = r.id; return false; } } // ateşkeste boş dönen yağmadan ders çıkarılmaz
     L.rep[did] = r.id; bookAdd(k, L, did, r, u, n);
+    if (r.ic === 3 && L.kind === "inact" && ((L.lastEv || {})[did] || 4) === 3) { L.allLost = now(); if (OAS.scout && OAS.scout[k]) delete OAS.scout[k]; L.pause = now() + c.scH * 60 * MIN; log("warn", "🕵️ (" + k + ") temizlik saldırısı kaybedildi, " + c.scH + " saat sonra gözcü yeniden bakacak"); OAS.scout = OAS.scout || {}; OAS.scout[k] = { st: "want", next: L.pause }; return true; }
     if (r.lost && ((L.lastEv || {})[did] || 4) === 4) {
       const wait = (h, t) => { L.pause = now() + h * 60 * MIN; log("warn", "🏹 (" + k + ") " + t); return true; };
       if (L.kind !== "inact") return wait(24, "vahada hayvan çıkmış, asker kaybı: 24 saat gidilmeyecek");
-      if (r.def > 0) return wait(48, "köyde " + r.def + " savunma askeri var, 2 gün gidilmeyecek");
+      if (r.def > 0) { L.allLost = now(); return scReady() ? wait(c.scH, "köyde " + r.def + " savunma askeri var, asker gitmeden önce gözcü bakacak") : wait(48, "köyde " + r.def + " savunma askeri var, 2 gün gidilmeyecek"); }
       if (r.D > 0) { const old = defOf(k), re = !!old && n >= safeN(k, u); defSet(k, r.D, re); L.wallN = 0; L.lossN = 0; L.loot = r.total; delete L.nNext[did]; log("info", "🧱 (" + k + ") " + (r.def === 0 ? "köyde asker yok, " : "") + "sur/köşk savunması " + r.D + ": " + n + " gidenden " + (r.dead || "birkaç") + " öldü. Kayıpsız gitmek için " + needText(k) + " lazım, bir dahaki sefere o kadar gidecek"); return false; }
       L.lossN = (L.lossN || 0) + 1; L.wallN = Math.max(L.wallN || 0, Math.max(n, firstN(L)) * 2);
+      if (r.ic === 3) L.allLost = now();
+      if (r.ic === 3 && scReady()) return wait(c.scH, "gidenlerin hepsi öldü: asker gitmeden önce gözcü bakacak");
       if (r.ic === 3) return L.lossN >= 2 ? wait(72, "gidenlerin hepsi yine öldü, 3 gün gidilmeyecek") : wait(c.orLostH, "gidenlerin hepsi öldü. " + c.orLostH + " saat sonra " + L.wallN + " askerle bir kere daha denenecek");
       if (L.wallN > 20) return wait(72, "10'dan çok askerle bile kayıp var, 3 gün gidilmeyecek");
       log("info", "🧱 (" + k + ") " + (r.def === 0 ? "köyde asker yok ama " : "") + n + " askerden ölen oldu (sur ya da çit olabilir): bir dahaki sefere " + L.wallN + " asker"); L.loot = r.total; return false;
@@ -4120,6 +4126,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         const last = cp.filter((x) => x[0] === k).pop()[1];
         cbody.push([k, want && opts[m[1]].indexOf(want) >= 0 ? want : last]);
       }
+      { const sp = $$('input[type="radio"][name*="scoutTarget"], input[type="radio"][name*="spy"]', cf); if (sp.length && !cbody.some((x) => x[0] === sp[0].name)) cbody.push([sp[0].name, sp[0].value]); }
       if (cs != null || cv) cbody.push(["checksum", cs != null ? cs : cv]);
       const tm = (clean((($("#troopSendForm #in, #troopSendForm .in", doc) || {}).textContent) || "").match(/(\d+):(\d{2}):(\d{2})/));
       const tr = tm ? ((+tm[1] * 60 + +tm[2]) * 60 + +tm[3]) * 1000 : null; travels.push(tr);
@@ -4129,6 +4136,117 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     }
     return { waves, off, travels };
   }
+
+  // ================================================================== 7.33: GÖZCÜ. Askerin hepsi ölen köye önce gözcü bakar, sonra karar verilir
+  const SCU = { 1: 4, 2: 4, 3: 3, 6: 4, 7: 3, 8: 2 }, SCS = { 1: 16, 2: 9, 3: 17, 6: 16, 7: 19, 8: 9 };
+  function scU() { return SCU[tribe()] || 3; }
+  function scHome(did) { const v = DB.villages[did] || {}; if (v.scN && v.scN.at >= (v.troopsAt || 0)) return v.scN.n; return (v.troops || {})[tribe() + ":" + scU()] || 0; }
+  function scReady() { return cfg().scOn && Object.keys(DB.villages).some((d) => scHome(d) > 0); }
+  const scOut = () => Object.values(OAS.scout || {}).filter((q) => q.st === "out").reduce((a, q) => a + (q.n || 0), 0);
+  // Başkentte gözcü azsa asker sırasının arasına en çok 3 tane girer (2 saatte bir)
+  function scWant(did, v) {
+    const c = cfg(); if (!c.scOn || !(c.scKeep > 0) || !c.inOn || prepBusy(v) || prepSoon(v)) return false;
+    if (did !== c.hubDid && Object.keys(DB.villages).length > 1) return false;
+    return now() - (v.scAt || 0) > 2 * 60 * MIN && scHome(did) + scOut() < c.scKeep && (v.troopsAt || 0) > 0 && trainable(v, { u: scU() });
+  }
+  // [piyadeye karşı, atlıya karşı] savunma; bilinmeyen ırkta hepsi 70 sayılır
+  const DEFP = {
+    1: [[35, 50], [65, 35], [40, 25], [20, 10], [65, 50], [80, 105], [30, 75], [60, 10], [40, 30], [80, 80]],
+    2: [[20, 5], [35, 60], [30, 30], [10, 5], [100, 40], [50, 75], [30, 80], [60, 10], [60, 40], [80, 80]],
+    3: [[40, 50], [35, 20], [20, 10], [25, 40], [115, 55], [60, 165], [30, 105], [45, 10], [50, 50], [80, 80]],
+  };
+  const scPower = (df) => Math.ceil((10 + df.reduce((a, x) => a + x.r.slice(0, 10).reduce((b, n, i) => b + n * (DEFP[x.t] ? Math.max(...DEFP[x.t][i]) : 70), 0), 0) * 1.15) * 1.25);
+  let scSweepAt = 0;
+  function scSweep() {
+    if (now() - scSweepAt < 60000) return; scSweepAt = now(); OAS.scout = OAS.scout || {}; let n = 0; const S = OAS.scout, sk = DB.run.skip || {}, vs = Object.values(DB.villages).filter((v) => v.raidOn && v.x != null);
+    if (!DB.run.mig7330) { for (const k in OAS.list) { const o = OAS.list[k]; if (o.kind === "inact" && (o.pause || 0) > now() && o.lossN > 0) o.allLost = now(); } mutate((d) => { d.run.mig7330 = 1; }); }
+    for (const k in S) if (!OAS.list[k] || sk[k]) { delete S[k]; n++; }
+    for (const k in OAS.list) {
+      const o = OAS.list[k]; if (S[k] || o.kind !== "inact" || o.gold || sk[k] || !(o.allLost || ((OAS.guard || {})[k] || 0) > now()) || !vetOk(o) || !vs.some((v) => dist(o, v) <= cfg().inR)) continue;
+      S[k] = { st: "want", next: now() }; n++;
+    }
+    if (n) saveOas();
+  }
+  function scoutDue() {
+    const c = cfg(); if (!c.scOn || !c.inOn || truce() || man() || (DB.run.tileApiBad || 0) > now() + 5 * MIN) return Infinity;
+    scSweep(); let s = Infinity; const rd = scReady();
+    for (const k in OAS.scout || {}) { const q = OAS.scout[k]; if (q.st === "want" && !rd) continue; s = Math.min(s, q.st === "out" || q.st === "hit" ? q.arr + 45000 : q.next || 0); }
+    return s === Infinity ? s : Math.max(s, DB.run.scNext || 0);
+  }
+  const scRepList = async () => { const doc = await fetchDoc("/report/scouting"), out = []; for (const a of $$("a[href]", doc)) { const h = a.getAttribute("href") || "", m = h.match(/[?&]id=(\d+)/); if (m && !/build|combatSim/.test(h) && !out.some((x) => x.id === m[1])) out.push({ id: m[1], href: new URL(h, location.origin + "/report/scouting").href }); } return out; };
+  async function scSend(did, k, tr, ev) {
+    const doc = await fetchDoc("/build.php?gid=16&tt=2" + (did !== "tek" ? "&newdid=" + did : "")), a = readVillageList(doc).active; if (a && did !== "tek" && a !== did) return { error: "köy açılamadı" };
+    const f = sendFormOf(doc, did), L = OAS.list[k]; if (!f) return { error: "köyde asker yok" };
+    const T = typeof tr === "function" ? tr(f) : tr; if (!T) return { few: 1 };
+    const P = await atkPrepare({ x: L.x, y: L.y, waves: [{ tr: T, ev }] }, f); if (P.error) return P;
+    return { P, T, ms: P.travels[0] };
+  }
+  const scFire = async (P) => { const r = await postDoc(P.waves[0].action, P.waves[0].body); actMark(); return r.ok && !$('#troopSendForm, #build input[name^="troop[t"]', r.doc) ? "" : gameErr(r.doc).slice(0, 100) || "oyun kabul etmedi"; };
+  function scJudge(k, I) {
+    const S = OAS.scout, q = S[k], L = OAS.list[k], c = cfg(); if (!q || !L) return; const later = () => { q.tn = (q.tn || 0) + 1; q.st = "want"; q.next = now() + (q.tn >= 5 ? Math.max(24, c.scH) : c.scH) * 60 * MIN; L.pause = Math.max(L.pause || 0, q.next + 60 * MIN); };
+    if (!I || I.def == null) { later(); log("info", "🕵️ (" + k + ") gözcü köyün içini göremedi, " + c.scH + " saat sonra yeniden bakacak"); return; }
+    const hero = I.df.some((x) => x.r[10] > 0), n = I.def;
+    if (!n) {
+      delete S[k]; if (OAS.guard) delete OAS.guard[k]; L.allLost = 0; L.scZ = (L.scZ || 0) + 1;
+      if (L.scZ >= 3) { L.scZ = 0; L.pause = now() + 72 * 60 * MIN; log("warn", "🕵️ (" + k + ") köyde asker yok ama giden hep ölüyor (sur): 3 gün gidilmeyecek"); return; }
+      L.pause = 0; log("ok", "🕵️ (" + k + ") gözcü baktı: köyde asker yok, yağma devam ediyor" + (L.wallN ? " (en az " + L.wallN + " askerle)" : "")); return;
+    }
+    if (n <= c.scMax && !hero) { Object.assign(q, { st: "atk", D: scPower(I.df), def: n, next: now(), until: now() + 3 * 60 * MIN }); L.pause = Math.max(L.pause || 0, q.until); log("info", "🕵️ (" + k + ") gözcü baktı: köyde " + n + " asker var, yetecek kadar askerle saldırılacak"); return; }
+    later(); log("info", "🕵️ (" + k + ") gözcü baktı: köyde " + n + " asker" + (hero ? " ve kahraman" : "") + " var, saldırı yok. " + Math.round((q.next - now()) / 3600000) + " saat sonra gözcü yine bakacak");
+  }
+  // Evdeki yağma askerinden gücü yetecek kadarını seç: önce atlı. Hedef 4 kat güç (kayıp ~%12), en az 2,5 kat
+  const scPick = (D) => (f) => {
+    const U = [1, 2, 3, 4, 5, 6].filter((u) => raidOk(u)).map((u) => ({ u, a: ustat(u).a, inf: ustat(u).inf, h: homeOf($('input[name="troop[t' + u + ']"]', f)) })).filter((x) => x.h > 0).sort((a, b) => a.inf - b.inf || b.a - a.a);
+    if (U.reduce((a, x) => a + x.a * x.h, 0) < D * 2.5) return null; const T = {}; let left = D * 4;
+    for (const x of U) { if (left <= 0) break; const m = Math.min(x.h, Math.ceil(left / x.a)); T[x.u] = m; left -= m * x.a; } return T;
+  };
+  async function scoutRun() {
+    const S = OAS.scout || {}, back = DB.activeDid, near = (k, ok) => Object.keys(DB.villages).filter((d) => { const v = DB.villages[d]; return v.x != null && v.raidOn && hasRP(d) && ok(d); }).sort((a, b) => dist(OAS.list[k], DB.villages[a]) - dist(OAS.list[k], DB.villages[b])); let went = 0, moved = 0;
+    try {
+      // 1. dönen raporları oku
+      const W = Object.keys(S).filter((k) => S[k].st === "out" && now() > S[k].arr + 30000);
+      if (W.length || !DB.run.scSeen) {
+        const R = await scRepList().catch(() => null);
+        if (R) {
+          const seen = DB.run.scSeen; const nw = seen ? R.filter((x) => !seen.includes(x.id)).slice(0, 15) : [];
+          for (const x of nw.reverse()) { const I = await reportInfo(x.href).catch(() => null); if (I && I.k && S[I.k] && S[I.k].st === "out") scJudge(I.k, I); await sleep(rnd(250, 600)); }
+          mutate((d) => { d.run.scSeen = R.map((x) => x.id).concat(seen || []).filter((x, i, a) => a.indexOf(x) === i).slice(0, 80); });
+          for (const k of W) if (S[k] && S[k].st === "out" && now() > S[k].arr + 12 * MIN) scJudge(k, null);
+        }
+      }
+      for (const k in S) if (S[k].st === "hit" && now() > S[k].arr + 45000) { delete S[k]; const L = OAS.list[k]; if (L) { L.allLost = 0; L.pause = now() + 4 * MIN; if (OAS.guard) delete OAS.guard[k]; } }
+      saveOas();
+      // 2. az askerli köye yetecek kadar askerle saldır
+      for (const k of Object.keys(S).filter((q) => S[q].st === "atk" && (S[q].next || 0) <= now()).slice(0, 2)) {
+        const q = S[k], L = OAS.list[k]; q.next = now() + 4 * MIN; if (now() > q.until) { q.st = "want"; q.next = now() + cfg().scH * 60 * MIN; L.pause = Math.max(L.pause || 0, q.next); log("info", "🕵️ (" + k + ") saldırı için evde yetecek asker toplanamadı, " + cfg().scH + " saat sonra gözcüyle yeniden bakılacak"); continue; }
+        for (const did of near(k, (d) => idleOf(d) > 0).slice(0, 3)) {
+          moved = 1; const X = await scSend(did, k, scPick(q.D), 3); if (X.few || X.error) { await sleep(rnd(500, 1000)); continue; }
+          const tr = X.ms || travelMin(2, dist(L, DB.villages[did])) * MIN; if (truceHit(now() + tr)) break;
+          const n = Object.values(X.T).reduce((a, b) => a + b, 0), u = +Object.keys(X.T).sort((a, b) => X.T[b] - X.T[a])[0];
+          Object.assign(q, { st: "hit", arr: now() + tr }); for (const z of ["last", "sent", "su", "lastEv"]) L[z] = L[z] || {}; L.last[did] = now(); L.sent[did] = n; L.su[did] = u; L.lastEv[did] = 3; L.pause = q.arr + 5 * MIN; saveOas();
+          const bad = await scFire(X.P); if (bad) { Object.assign(q, { st: "atk", next: now() + 10 * MIN }); } else log("ok", "⚔️ " + (DB.villages[did].name || did) + " → (" + k + "): köyde " + q.def + " asker vardı, " + Object.keys(X.T).map((x) => X.T[x] + " " + uName(+x)).join(" + ") + " saldırıya gitti");
+          vset(did, (o) => { o.raidHome = null; }); break;
+        }
+        await sleep(rnd(600, 1400));
+      }
+      // 3. gözcü yolla (bir turda en çok 4)
+      for (const k of Object.keys(S).filter((q) => S[q].st === "want" && (S[q].next || 0) <= now() && OAS.list[q]).sort((a, b) => (S[a].next || 0) - (S[b].next || 0))) {
+        if (went >= 4) break; const did = near(k, (d) => scHome(d) > 0)[0]; if (!did) break; const q = S[k], L = OAS.list[k], u = scU(); let hm = 0;
+        if (!vetOk(L)) { q.next = now() + 30 * MIN; continue; }
+        moved = 1; const X = await scSend(did, k, (f) => { hm = homeOf($('input[name="troop[t' + u + ']"]', f)); return hm > 0 ? { [u]: Math.min(3, hm) } : null; }, 4);
+        if (X.few) { vset(did, (o) => { o.scN = { n: 0, at: now() }; }); continue; }
+        if (X.error) { q.next = now() + 60 * MIN; q.bad = (q.bad || 0) + 1; if (q.bad >= 3) q.next = now() + 24 * 60 * MIN; continue; }
+        const n = X.T[u]; Object.assign(q, { st: "out", did, n, arr: now() + (X.ms || dist(L, DB.villages[did]) / ((SCS[tribe()] || 9) * TSPD) * 60 * MIN) }); L.pause = Math.max(L.pause || 0, q.arr + 15 * MIN); saveOas();
+        const bad = await scFire(X.P); if (bad) { q.st = "want"; q.next = now() + 60 * MIN; q.bad = (q.bad || 0) + 1; } else { went++; vset(did, (o) => { o.scN = { n: Math.max(0, hm - n), at: now() }; }); }
+        await sleep(rnd(700, 1500));
+      }
+      if (went) log("ok", "🕵️ " + went + " köye gözcü gitti (askerin hepsi ölen köyler), rapora göre karar verilecek");
+    } catch (e) { mutate((d) => { d.run.scErr = String(e && e.message).slice(0, 120); }); }
+    saveOas(); mutate((d) => { d.run.scNext = now() + rnd(90, 150) * 1000; });
+    if (moved && back && back !== "tek") { try { await fetch("/dorf1.php?newdid=" + back, { credentials: "same-origin", cache: "no-store" }); } catch (e) { /* yok */ } }
+  }
+  addTask({ id: "scout", name: "Gözcü", navigates: false, enabled: () => cfg().scOn && cfg().inOn, due: scoutDue, run: scoutRun });
+
   let ATKP = null, atkWorking = false;
   async function atkFire(id) {
     if (!ATKP || ATKP.id !== id || ATKP.fired) return;
@@ -5429,6 +5547,10 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       ["orUnit", "Yağmaya hangi birlik gitsin", "pick", "OTO: köyde en çok olan.", [[0, "OTO"]].concat([1, 2, 3, 4, 5, 6].map((u) => [u, uName(u)]))],
       ["orEvery", "Aynı vahaya en erken kaç dakika sonra tekrar gidilsin", "num", null, null, 5],
       ["orLostH", "Asker kaybedilen vaha kaç saat beklesin", "num", null, null, 1],
+      ["scOn", "🕵️ Askerin hepsi ölen köye önce gözcü yolla", "bool", "Asker yoksa yağma sürer, az asker varsa yetecek kadar askerle saldırılır, çok asker varsa gidilmez."],
+      ["scMax", "Köyde en fazla kaç asker varsa saldırılsın", "num", "Bundan çok asker varsa saldırı yok. Kahraman varsa hiç saldırılmaz.", null, 1],
+      ["scH", "Çok asker olan köye kaç saatte bir gözcü baksın", "num", null, null, 1],
+      ["scKeep", "Başkentte kaç gözcü bulunsun", "num", "Eksikse Betty arada en çok 3 tane basar. 0 = basmasın.", null, 1],
       ["orScanH", "Vahalar kaç saatte bir yeniden taransın", "num", "Yeni boşalan vahaları bulur.", null, 1],
       ["orHunt", "Hayvanlı vahalara saldırıp hayvanları öldür", "bool", "KAPALI önerilir: asker kaybettirebilir."],
       ["huntRatio", "Hayvan avında kayıp, ganimetin en fazla % kaçı olabilir", "num", null, null, 5],
