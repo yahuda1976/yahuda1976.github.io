@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.35.0
+// @version      7.36.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -43,7 +43,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.35.0";
+  const VER = "7.36.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -148,7 +148,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     scOn: true, scMax: 19, scH: 8, scKeep: 12,
     gfOn: false, glOn: true, glEvery: 4, gfEvery: 15, gfSkipLost: true, gfLostH: 6,
     orOn: true, oMaxMin: 20, orRadius: 30, orUnit: 0, orEmpty: 3, orMaxSend: 9999, orMaxLoss: 5, orEvery: 10, orScanH: 6, orFillAll: false,
-    shipOn: true, shipKeep: 30, shipMin: 1000, shipEvery: 30, settleOn: true, findR: 30, prepOn: true, prepAuto: true, prepH: 24,
+    shipOn: true, shipKeep: 30, shipMin: 1000, shipEvery: 30, settleOn: true, findR: 30, celAuto: true, prepOn: true, prepAuto: true, prepH: 24,
     advOn: true, advMinHp: 40, reviveOn: true, ptsMode: "video", atkOn: true, atkSound: true,
     instOn: false, instMinMin: 50, instMaxPerDay: 10,
     npcOn: false, npcHub: true, npcMaxPerDay: 10, npcMinWait: 5,
@@ -840,6 +840,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       t.why = t.why || why;
       out.push(t);
     };
+    if (cfg().celAuto && cfg().prepOn && planKey !== "kapali" && planKey !== "liste" && !lvOf(S, 24) && lvOf(S, 15) >= 10 && lvOf(S, 22) >= 10 && S.empty.length) push(needFor(S, 24, 1, capital, 0), "kutlama ve kültür puanı için");
     for (const st of steps || []) {
       if (out.length >= max) break;
       const [kind, a, b, c] = st;
@@ -2360,7 +2361,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   function cpLeft() {
     const b = DB.run.cpb, c = DB.run.cp;
     if (b && b.can > b.have && b.have > 0) return 0;
-    if (c && c.need && now() - (c.t || 0) < 24 * 60 * MIN) { if (c.now >= c.need) return 0; const day = Math.max(c.day || 0, cpDailyAll()); if (day) return Math.max(0, (c.need - c.now) / day * 86400000 - (now() - c.t)); }
+    if (c && c.need && now() - (c.t || 0) < 24 * 60 * MIN) { if (c.now >= c.need) return 0; const day = Math.max(c.day || 0, cpDailyAll()) + Object.values(DB.villages).reduce((a, v) => a + ((v.celEnds || 0) > now() && v.celInfo ? v.celInfo.cp * 86400000 / v.celInfo.ms : 0), 0); if (day) return Math.max(0, (c.need - c.now) / day * 86400000 - (now() - c.t)); }
     if (b && b.p != null) { if (b.p >= 100) return 0; const f = (b.S || [])[0]; if (f && now() - f[0] > 90 * MIN && b.p - f[1] > 0.05) return (100 - b.p) / ((b.p - f[1]) / (b.t - f[0])); }
     return null;
   }
@@ -2679,9 +2680,10 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   function shipPlan(v, did) {
     const c = cfg(); const T = DB.villages[arguments[2] || shipTarget(v, did)];
     if (!T || !v.stock) return null;
-    const s = v.stock, keep = Math.max(0, Math.min(95, DB.run.prep && DB.run.prep.st !== "ok" && DB.villages[DB.run.prep.did] === T && did !== c.hubDid ? Math.min(10, c.shipKeep) : c.shipKeep)) / 100;
+    const s = v.stock, keep = Math.max(0, Math.min(95, DB.run.prep && DB.run.prep.st !== "ok" && DB.villages[DB.run.prep.did] === T && did !== c.hubDid ? Math.min(10, c.shipKeep) : did !== c.hubDid && youngV(T) ? Math.min(15, c.shipKeep) : c.shipKeep)) / 100;
     const cap = [s.wh, s.wh, s.wh, s.gr];
-    let send = s.res.map((r, i) => Math.max(0, Math.floor(r - keep * cap[i])));
+    const cr = celCan(v) && (v.celNext || 0) < now() + 2 * 60 * MIN && (v.celEnds || 0) < now() + 2 * 60 * MIN ? CELC[celOf(v)] : null; // sıradaki kutlamanın kaynağı yollanmaz
+    let send = s.res.map((r, i) => Math.max(0, Math.floor(r - Math.max(keep * cap[i], cr ? cr[i] : 0))));
     if (T.stock) { const tc = [T.stock.wh, T.stock.wh, T.stock.wh, T.stock.gr]; const inc = (T.incoming || []).filter((x) => x.at > now()).reduce((a, x) => a.map((n, i) => n + x.res[i]), [0, 0, 0, 0]); send = send.map((n, i) => Math.max(0, Math.min(n, Math.floor(tc[i] * 0.95 - T.stock.res[i] - inc[i])))); }
     send = send.map((n) => Math.floor(n / 100) * 100);
     return send.reduce((a, b) => a + b, 0) >= c.shipMin ? send : null;
@@ -2723,7 +2725,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         if (mr && !j.scaled) { const res = j.res.map((n) => Math.floor(n * mr / 100) * 100); if (res.reduce((a, c) => a + c, 0) >= 100) { setJob({ type: "ship", did: j.did, to: j.to, step: "go", t: now(), c: 0, fixed: res, scaled: 1, route: j.route }); log("info", "🐫 Tüccar yetmedi (" + er + "): eldeki tüccarla taşınabilen kadarı yollanıyor"); return; } }
         if (/merchant|händler|tüccar|marchand|mercad|mercant/i.test(er) && (er.match(/\d+/g) || []).some((x) => +x === 0)) { fail("Tüccarların hepsi yolda, dönünce gönderilecek", 12 * MIN); log("info", "🐫 " + (v.name || j.did) + ": tüccarların hepsi yolda, 12 dk sonra tekrar bakılacak"); goHome(); return; }
         if (er) { fail("Oyun kabul etmedi: " + er); log("warn", "🐫 Gönderilemedi: " + er); goHome(); return; } }
-      vset(j.did, (o) => { if (j.route != null && o.routes && o.routes[j.route]) o.routes[j.route].note = clock(now()) + ": " + j.res.map(fmtN).join("/") + " gönderildi"; else { o.shipNext = now() + cfg().shipEvery * MIN; o.shipNote = "Gönderildi: " + j.res.map(fmtN).join("/") + " → " + (T.name || j.to); } });
+      vset(j.did, (o) => { if (j.route != null && o.routes && o.routes[j.route]) o.routes[j.route].note = clock(now()) + ": " + j.res.map(fmtN).join("/") + " gönderildi"; else { o.shipNext = now() + (youngV(T) || (DB.run.prep && DB.run.prep.did === j.to) ? Math.min(5, cfg().shipEvery) : cfg().shipEvery) * MIN; o.shipNote = "Gönderildi: " + j.res.map(fmtN).join("/") + " → " + (T.name || j.to); } });
       vset(j.to, (o) => { o.incoming = (o.incoming || []).filter((x) => x.at > now()).concat([{ res: j.res, at: now() + 60 * MIN }]); });
       setJob(null); log("ok", "🐫 " + (v.name || j.did) + " → " + (T.name || j.to) + ": " + j.res.map(fmtN).join(" / ")); goHome(); return;
     }
@@ -2818,7 +2820,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const s4 = box("🎉 KUTLAMA (Belediye)");
     const thl = lvOf(villageState(v), 24);
     s4.appendChild(el("div", "white-space:pre-line", "Belediye seviyesi: " + (thl || "yok") + " · küçük kutlama 1. seviyeden, büyük 10. seviyeden" + (v.celNote ? "\n" + v.celNote : "")));
-    for (const [k, t] of [[null, "Kapalı"], ["small", "Küçük, sürekli"], ["great", "Büyük, sürekli"]]) s4.appendChild(chip(t, (v.cel || null) === k ? "#0369a1" : "#334155", () => { vset(did, (o) => { o.cel = k; o.celNext = 0; }); log("info", (v.name || did) + ": kutlama " + t.toLowerCase()); render(); }));
+    for (const [k, t] of [["auto", "🤖 Otomatik"], [null, "Kapalı"], ["small", "Küçük, sürekli"], ["great", "Büyük, sürekli"]]) s4.appendChild(chip(t, (v.cel === undefined ? "auto" : v.cel) === k ? "#0369a1" : "#334155", () => { vset(did, (o) => { o.cel = k; o.celNext = 0; }); log("info", (v.name || did) + ": kutlama " + t.toLowerCase()); render(); }));
     // vadi bulucu (7.28: kendi ekranı)
     const s3 = box("🌾 BOŞ KÖY YERİ BUL");
     s3.appendChild(el("div", "", "15'lik, 9'luk, 7'lik, 4-4-4-6: çevredeki bütün boş yerler, vaha tahıl bonusuyla."));
@@ -3019,15 +3021,19 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   addTask({ id: "pts", name: "Kahraman puanları", navigates: true, enabled: () => cfg().ptsMode !== "yok", due: ptsDue, run: ptsRun });
 
   // --- Kutlamalar (Belediye)
+  // 7.36: seçim yapılmamış köyde kaynak yettikçe küçük kutlama: 20 bin kaynağa yüzlerce kültür puanı
+  const CELC = { small: [6400, 6650, 5940, 1340], great: [29700, 33250, 32000, 6700] };
+  function celOf(v) { return v.cel === null ? null : v.cel && v.cel !== "auto" ? v.cel : cfg().celAuto ? "small" : null; }
+  const celCan = (v) => !!celOf(v) && !prepBusy(v) && lvOf(villageState(v), 24) >= (celOf(v) === "great" ? 10 : 1);
   function celDue() {
     if (job() && job().type === "cel") return 0;
     let s = Infinity;
-    for (const did in DB.villages) { const v = DB.villages[did]; if (v.cel && !prepBusy(v) && lvOf(villageState(v), 24) >= (v.cel === "great" ? 10 : 1)) s = Math.min(s, v.celNext || 0); }
+    for (const did in DB.villages) { const v = DB.villages[did]; if (celCan(v)) s = Math.min(s, v.celNext || 0); }
     return s;
   }
   async function celRun() {
     let j = job();
-    if (!j) { const did = pickVillage("celNext", (v) => v.cel && !prepBusy(v) && lvOf(villageState(v), 24) >= (v.cel === "great" ? 10 : 1)); if (!did) return; j = { type: "cel", did, step: "go", t: now(), c: 0 }; setJob(j); }
+    if (!j) { const did = pickVillage("celNext", celCan); if (!did) return; j = { type: "cel", did, step: "go", t: now(), c: 0 }; setJob(j); }
     mutate((d) => { if (d.run.job) d.run.job.c = (d.run.job.c || 0) + 1; });
     const v = DB.villages[j.did] || {};
     const later = (w, why) => { vset(j.did, (o) => { o.celNext = now() + w; o.celNote = why; }); setJob(null); };
@@ -3036,17 +3042,33 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     await sleep(rnd(1200, 2200));
     const tm = $("#build table.under_progress .timer, #build .under_progress .timer");
     if (tm) { const sec = parseInt(tm.getAttribute("value") || "", 10) || 3600; later(sec * 1000 + rnd(20000, 60000), "Kutlama sürüyor"); goHome(); return; }
-    const rows = $$("#build .research").map((row, i) => {
+    const kind = celOf(v); if (!kind) { later(60 * MIN, "Kapalı"); goHome(); return; }
+    let R0 = $$("#build .research");
+    if (!R0.length) { // satır sınıfı değiştiyse: yükseltme düğmesi olmayan, süresi ve puanı yazan kutular
+      for (const b of $$("#build button.green")) {
+        if (/gold|purple|videoFeature/.test(b.className) || b.closest(".upgradeBuilding, .upgradeButtonsContainer")) continue;
+        let x = b.parentElement; while (x && x.id !== "build" && !(/\d{1,3}:\d\d:\d\d/.test(x.textContent || "") && /\([^()]*\d[^()]*\)/.test(x.textContent || ""))) x = x.parentElement;
+        if (x && x.id !== "build" && R0.indexOf(x) < 0) R0.push(x);
+      }
+    }
+    const rows = R0.map((row, i) => {
       const b = $$("button.green", row).find((x) => !/gold|purple|videoFeature/.test(x.className) && !costsGold(x));
       const ln = ((b && (b.getAttribute("onclick") || "")) || "") + " " + (($("a[href*='a=']", row) || { getAttribute: () => "" }).getAttribute("href") || "");
       const a = (ln.match(/[?&]a=(\d)\b/) || [])[1];
-      return { kind: a === "2" ? "great" : a === "1" ? "small" : i === 0 ? "small" : "great", b: b && !b.disabled && !/disabled/.test(b.className) ? b : null };
+      const rt = clean(row.textContent || ""), cp = +((rt.match(/\((?:[^()\d]*)(\d[\d.,]*)[^()]*\)/) || [])[1] || "0").replace(/[.,]/g, ""), dm2 = rt.match(/(\d{1,3}):(\d\d):(\d\d)/);
+      return { cp, ms: dm2 ? ((+dm2[1] * 60 + +dm2[2]) * 60 + +dm2[3]) * 1000 : 0, kind: a === "2" ? "great" : a === "1" ? "small" : i === 0 ? "small" : "great", b: b && !b.disabled && !/disabled/.test(b.className) ? b : null };
     });
-    const row = rows.find((r) => r.kind === v.cel);
+    const row = rows.find((r) => r.kind === kind);
     if (!row) { later(60 * MIN, "Belediye bu kutlamayı sunmuyor"); goHome(); return; }
-    if (!row.b) { later(rnd(10, 20) * MIN, "Kutlama için kaynak bekleniyor"); goHome(); return; }
-    actMark(); later(30 * MIN, "Kutlama başladı");
-    log("ok", "🎉 " + (v.name || j.did) + ": " + (v.cel === "great" ? "büyük" : "küçük") + " kutlama başladı");
+    if (!row.b) {
+      if ((v.celEnds || 0) > now()) { later(Math.min(v.celEnds - now() + 60000, 6 * 60 * MIN), "Kutlama sürüyor"); goHome(); return; }
+      if (npcWanted(Object.assign({}, v, { did: j.did, stock: readStock(document, true) || v.stock }), CELC[kind])) { later(90 * 1000, "Kutlama için kaynak dengeleniyor (NPC)"); vset(j.did, (o) => { o.trainNext = Math.max(o.trainNext || 0, now() + 6 * MIN); o.buildNext = Math.max(o.buildNext || 0, now() + 6 * MIN); }); setJob({ type: "npc", did: j.did, cost: CELC[kind].slice(), step: "go", t: now(), n: 0 }); return; }
+      later(rnd(10, 20) * MIN, "Kutlama için kaynak bekleniyor"); goHome(); return;
+    }
+    if ((v.celEnds || 0) > now() && (v.celTry || 0) >= 2) { later(v.celEnds - now() + 60000, "Kutlama sürüyor"); goHome(); return; } // iki kere basıldıysa üst üste basma
+    actMark(); later(3 * MIN, "Kutlama başladı" + (row.cp ? ": +" + row.cp + " kültür puanı" : ""));
+    vset(j.did, (o) => { o.celTry = (o.celEnds || 0) > now() ? (o.celTry || 0) + 1 : 1; o.celEnds = now() + (row.ms || 12 * 60 * MIN); if (row.cp) o.celInfo = { cp: row.cp, ms: row.ms || 12 * 60 * MIN }; }); mutate((d) => { d.run.cprNext = Math.min(d.run.cprNext || 0, now() + (row.ms || 12 * 60 * MIN) + 5 * MIN); });
+    log("ok", "🎉 " + (v.name || j.did) + ": " + (kind === "great" ? "büyük" : "küçük") + " kutlama başladı" + (row.cp ? ", bitince +" + fmtN(row.cp) + " kültür puanı" + (row.ms ? " (" + dur(row.ms) + ")" : "") : ""));
     row.b.click(); await sleep(rnd(2500, 4000)); goHome();
   }
   addTask({ id: "cel", name: "Kutlama", navigates: true, enabled: () => true, due: celDue, run: celRun });
@@ -3914,11 +3936,12 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
 
   // --- Merkez köy: hedefi seçilmemiş köyler fazlasını merkeze yollar
-  const youngV = (v) => !!v && v.plan === "oto" && stageOf(v) === "yenikoy" && Object.values(v.fields || {}).some((f) => f && f.lv < 5);
+  const youngV = (v) => !!v && v.plan === "oto" && stageOf(v) === "yenikoy" && Object.values(v.fields || {}).some((f) => f && f.lv < 8); // 7.36: tarlaları 8 olana kadar "büyüyen köy"
   function shipTarget(v, did) {
     if (v.shipOff || prepBusy(v) || (!v.shipTo && youngV(v))) return null; // büyüyen yeni köy kaynağını kendine harcar
     if (v.shipTo && v.shipTo !== cfg().hubDid) return v.shipTo;
     { const P = DB.run.prep; if (P && P.st !== "ok" && P.did !== did && DB.villages[P.did] && shipPlan(v, did, P.did)) return P.did; } // 7.35: hazırlık sürerken önce o köye
+    { const Y = Object.keys(DB.villages).filter((d) => d !== did && youngV(DB.villages[d])).sort((a, b) => +b - +a).find((d) => shipPlan(v, did, d)); if (Y) return Y; } // 7.36: malı olan her köy önce büyüyen yeni köyü doyurur, artan başkente gider
     if (v.shipTo) return v.shipTo;
     const hub = cfg().hubDid && cfg().hubDid !== did && DB.villages[cfg().hubDid] ? cfg().hubDid : null;
     if (hub && shipPlan(v, did, hub)) return hub;
@@ -5643,6 +5666,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       ["pullMin", "Kaynak çekme: en az kaç kaynak alınabilecekse", "num", null, null, 500],
       ["pullEvery", "Kaynak çekme: aynı köye en erken kaç dakika sonra", "num", null, null, 10],
       ["prepOn", "Kültür puanı dolmaya yakınken yeni köye hazırlan", "bool", "Bir köyde diğer inşaat ve asker durur. Köşk (ya da Saray) 10 ve 3 yerleşimci yapılır, bitince haber verir. Yağma sürer."],
+      ["celAuto", "🎉 Kaynak yettikçe küçük kutlama yap", "bool", "Belediye olan köyde. Kültür puanı daha çabuk dolar, yeni köy daha erken alınır. Belediye yoksa Ana Bina 10 ve Akademi 10 olunca kurulur."],
       ["prepAuto", "Yeni köy hazırlığının ne zaman başlayacağını Betty hesaplasın", "bool", "Köşk/Saray 10 ve 3 yerleşimcinin kaynak ve yapım süresini hesaplar, kültür puanıyla aynı ana denk getirir."],
       ["prepH", "Hesap kapalıysa: puanın dolmasına kaç saat kala başlasın", "num", null, null, 1],
       ["settleOn", "Göçmenleri seçilen yere kendisi gönder", "bool", "Hedef köyün GENİŞLE ekranından seçilir."],
