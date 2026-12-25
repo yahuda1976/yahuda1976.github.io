@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.36.1
+// @version      7.36.2
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -43,7 +43,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.36.1";
+  const VER = "7.36.2";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -5014,6 +5014,12 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     setTimeout(loop, DB.run.job || hadJob || workedTick ? rnd(400, 900) : rnd(3500, 7000));
   }
   // 7.13: emniyet: döngü 6 dakika boyunca hiç dönmezse sayfayı yenile
+  let ivAt = now();
+  setInterval(() => { // 7.36.2: telefon sayfayı uyuttuysa kaç dakika olduğunu yaz
+    const g = now() - ivAt; ivAt = now(); if (g < 4 * MIN || !cfg().running) return;
+    if (DB.run.job) mutate((d) => { d.run.job.t = now(); });
+    log("warn", "😴 Telefon Betty'yi " + dur(g) + " uyutmuş (" + clock(now() - g) + " – " + clock(now()) + "), devam ediyor");
+  }, 30000);
   setInterval(() => { if (++beat >= 12 && cfg().running && navigator.onLine !== false) { beat = 0; try { log("warn", "Betty 6 dakikadır dönmüyordu, sayfa yenileniyor"); } catch (e) { /* yok */ } location.reload(); } }, 30000);
 
   // ------------------------------------------------------------------ ARAYÜZ
