@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.36.0
+// @version      7.36.1
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -43,7 +43,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.36.0";
+  const VER = "7.36.1";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -3024,7 +3024,9 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // 7.36: seçim yapılmamış köyde kaynak yettikçe küçük kutlama: 20 bin kaynağa yüzlerce kültür puanı
   const CELC = { small: [6400, 6650, 5940, 1340], great: [29700, 33250, 32000, 6700] };
   function celOf(v) { return v.cel === null ? null : v.cel && v.cel !== "auto" ? v.cel : cfg().celAuto ? "small" : null; }
-  const celCan = (v) => !!celOf(v) && !prepBusy(v) && lvOf(villageState(v), 24) >= (celOf(v) === "great" ? 10 : 1);
+  // 7.36.1: yerleşimci hazırlığı sürerken, köy hakkına yetişmeyecek kutlama yapılmaz: mal yerleşimciye gider
+  const celWait = (v) => { const P = DB.run.prep; if (!P || P.st === "ok" || v.cel === "small" || v.cel === "great") return false; const l = cpLeft(); return l == null || l < ((v.celInfo && v.celInfo.ms) || 24 * 60 * MIN); };
+  const celCan = (v) => !!celOf(v) && !celWait(v) && !prepBusy(v) && lvOf(villageState(v), 24) >= (celOf(v) === "great" ? 10 : 1);
   function celDue() {
     if (job() && job().type === "cel") return 0;
     let s = Infinity;
