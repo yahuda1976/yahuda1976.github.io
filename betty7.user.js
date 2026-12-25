@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.32.2
+// @version      7.32.3
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -43,7 +43,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.32.2";
+  const VER = "7.32.3";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -215,7 +215,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   function setCfg(k, v) { mutate((d) => { d.cfg[k] = v; if (BUILD_KEYS.indexOf(k) >= 0) for (const id in d.villages) d.villages[id].buildNext = 0; }); }
 
   // 7.32: bir düğme/sayfa ilk denemede okunamazsa Günlük'e yazılmaz, sessizce tekrar denenir. 6 saat içinde 3. kez olursa yazılır.
-  const HICRE = /bulunamadı|okunamadı|gönderilemedi|kabul etmedi|açılmadı|düğmesi yok|formu yok|uyuşmadı|sayfası yüklenmedi|cevap yok/;
+  const HICRE = /bulunamadı|okunamadı|gönderilemedi|kabul etmedi|açılmadı|düğmesi yok|formu yok|uyuşmadı|sayfası yüklenmedi|cevap yok/i;
   let ptBusy = false; // sayfa testi sürüyor mu
   function hicQuiet(level, text) {
     if (level === "err" || level === "ok" || ptBusy || /🛡|saldırı|Kahraman ölü/.test(text) || !HICRE.test(text)) return false;
@@ -2635,7 +2635,14 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const fail = (why, w) => { vset(j.did, (o) => { o.shipNext = now() + (w || 20 * MIN); o.shipNote = why; }); setJob(null); };
     if (j.c > 6) { fail("İş uzadı"); return; }
     if (j.step === "sent") {
-      { const er = pageKind() === "build" ? clean(($("#build .error, #build .errorMessage") || {}).textContent || "").trim().slice(0, 100) : ""; const mr = merchShort(er);
+      // 7.32.3: mal gittikten sonra kutular dolu kaldığı için oyun KALAN tüccara bakıp "yetmiyor" yazıyor. Yazıya değil depoya bak: mal eksildiyse gitmiştir.
+      const s1 = readStock(document, true), sum = (a) => a.reduce((x, n) => x + n, 0);
+      const gone = !!(j.s0 && s1 && sum(j.s0) - sum(s1.res) >= sum(j.res) * 0.5);
+      { let er = pageKind() === "build" ? clean(($("#build .error, #build .errorMessage") || {}).textContent || "").trim().slice(0, 100) : "";
+        if (gone) er = "";
+        else if (er && !j.chk && j.s0) { mutate((d) => { Object.assign(d.run.job, { chk: 1, er, c: 0, t: now() }); }); await sleep(rnd(1200, 2200)); nav("/build.php?gid=17&t=5"); return; }
+        else if (j.chk) er = j.er || er;
+        const mr = merchShort(er);
         if (mr && !j.scaled) { const res = j.res.map((n) => Math.floor(n * mr / 100) * 100); if (res.reduce((a, c) => a + c, 0) >= 100) { setJob({ type: "ship", did: j.did, to: j.to, step: "go", t: now(), c: 0, fixed: res, scaled: 1, route: j.route }); log("info", "🐫 Tüccar yetmedi (" + er + "): eldeki tüccarla taşınabilen kadarı yollanıyor"); return; } }
         if (/merchant|händler|tüccar|marchand|mercad|mercant/i.test(er) && (er.match(/\d+/g) || []).some((x) => +x === 0)) { fail("Tüccarların hepsi yolda, dönünce gönderilecek", 12 * MIN); log("info", "🐫 " + (v.name || j.did) + ": tüccarların hepsi yolda, 12 dk sonra tekrar bakılacak"); goHome(); return; }
         if (er) { fail("Oyun kabul etmedi: " + er); log("warn", "🐫 Gönderilemedi: " + er); goHome(); return; } }
@@ -2684,7 +2691,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       if (!send || send.disabled) { fail("Gönder düğmesi kapalı (tüccar yok ya da hedef seçilmedi)"); log("warn", "🐫 Gönder düğmesi kapalı"); goHome(); return; }
       plan.splice(0, 4, ...half);
     }
-    mutate((d) => { Object.assign(d.run.job, { step: "sent", t: now(), res: plan.slice() }); });
+    mutate((d) => { Object.assign(d.run.job, { step: "sent", t: now(), res: plan.slice(), s0: (readStock(document, true) || {}).res || null, chk: 0 }); });
     actMark(); send.click();
     for (let i = 0; i < 8; i++) { await sleep(400); const b = $(".dialogWrapper button.green, #dialogContent button.green, .modal button.green"); if (b && !b.disabled && !costsGold(b)) { await sleep(rnd(500, 1000)); b.click(); break; } }
   }
