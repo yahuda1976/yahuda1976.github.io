@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.37.0
+// @version      7.38.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -43,7 +43,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.37.0";
+  const VER = "7.38.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -149,7 +149,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     gfOn: false, glOn: true, glEvery: 4, gfEvery: 15, gfSkipLost: true, gfLostH: 6,
     orOn: true, oMaxMin: 20, orRadius: 30, orUnit: 0, orEmpty: 3, orMaxSend: 9999, orMaxLoss: 5, orEvery: 10, orScanH: 6, orFillAll: false,
     shipOn: true, shipKeep: 30, shipMin: 1000, shipEvery: 30, settleOn: true, findR: 30, celAuto: true, prepOn: true, prepAuto: true, prepH: 24,
-    advOn: true, advMinHp: 40, reviveOn: true, ptsMode: "video", atkOn: true, atkSound: true,
+    advOn: true, advMinHp: 40, reviveOn: true, ptsMode: "yok", atkOn: true, atkSound: true,
     instOn: false, instMinMin: 50, instMaxPerDay: 10,
     npcOn: false, npcHub: true, npcMaxPerDay: 10, npcMinWait: 5,
     infR: 10, inOn: false, inNoAlly: true, inR: 30, inDays: 1, inMaxPop: 0, ofOn: true, ofFill: 95, starveGuard: true,
@@ -2892,11 +2892,41 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     return h;
   }
 
+  // 7.38: macerada gerçekte ne kadar can gittiğini öğrenir; zırhsız, zayıf kahraman ölmeyeceği kadar canı yoksa evde bekler
+  function advNeed(h) {
+    const mn = cfg().advMinHp || 40, L = DB.run.advLoss || [];
+    return L.length ? Math.max(mn, Math.min(90, Math.ceil(Math.max(...L) * 1.5) + 10)) : Math.max(mn, (h && h.level != null ? h.level : 0) < 5 ? 60 : mn);
+  }
+  function advWatch() {
+    const h = DB.run.hero, A = DB.run.advHp; if (!A || !h) return;
+    if (h.dead) { mutate((d) => { d.run.advHp = null; d.run.advLoss = [A.hp].concat(d.run.advLoss || []).slice(0, 5); }); return; }
+    if (h.home === false && !A.out) { mutate((d) => { d.run.advHp.out = 1; }); return; }
+    if (now() - A.t > 6 * 60 * MIN) { mutate((d) => { d.run.advHp = null; }); return; }
+    if (!A.out || h.home !== true || h.health == null || now() - A.t < 4 * MIN) return;
+    const l = Math.max(0, A.hp - h.health), b = advNeed(h); mutate((d) => { d.run.advHp = null; d.run.advLoss = [l].concat(d.run.advLoss || []).slice(0, 5); });
+    const n = advNeed(h); log("info", "🧭 Kahraman maceradan döndü: can %" + Math.round(A.hp) + " → %" + Math.round(h.health) + (n !== b ? ". Bundan sonra maceraya en az %" + n + " canla çıkacak" : ""));
+  }
+  // 7.38: puanları oyuncu kendi dağıtır; Betty sadece haber verir
+  let ptwBusy = false;
+  function ptsWatch() {
+    const h = DB.run.hero; if (cfg().ptsMode !== "yok") { if (DB.run.ptsFree) mutate((d) => { d.run.ptsFree = 0; }); return; }
+    if (!h || h.level == null || h.dead || ptwBusy || !DB.run.setupDone) return;
+    const up = DB.run.ptsLvl != null && h.level > DB.run.ptsLvl;
+    if (!up && now() - (DB.run.ptsAt || 0) < (DB.run.ptsFree || h.lvUp ? 5 : 60) * MIN) return;
+    ptwBusy = true; mutate((d) => { d.run.ptsAt = now(); });
+    heroScreen().then((H) => {
+      const n = H.free, old = DB.run.ptsFree || 0, hr = new Date().getHours(), again = n > 0 && now() - (DB.run.ptsAsk || 0) > 6 * 60 * MIN && hr >= 9 && hr < 23;
+      mutate((d) => { d.run.ptsFree = n; d.run.ptsLvl = h.level; if (n > old || again) d.run.ptsAsk = now(); });
+      if (n > old || again) { log("warn", "⭐ " + (up ? "Kahraman seviye atladı (" + h.level + ". seviye): " : "Kahramanın ") + n + " puan" + (up ? " seni bekliyor" : "ı dağıtılmayı bekliyor") + ". Oyunda kahraman resmine bas → Özellikler, puanı elinle ver"); tell("Betty: kahraman puanı", n + " puan seni bekliyor, oyuna girip elinle dağıt", "betty-puan"); beep(1); }
+      else if (old && !n) log("ok", "⭐ Kahraman puanları dağıtılmış");
+    }).catch(() => { /* sonra */ }).finally(() => { ptwBusy = false; });
+  }
+
   // --- Maceralar
   function advDue() {
     if (job() && job().type === "adv") return 0;
     const c = cfg(), h = DB.run.hero; if (!c.advOn || !h) return Infinity;
-    if (h.home !== true || !(h.adv > 0) || h.dead || h.health == null || h.health < c.advMinHp) return Infinity; // 7.12.9: sağlık bilinmiyorsa gönderme
+    if (h.home !== true || !(h.adv > 0) || h.dead || h.health == null || h.health < advNeed(h)) return Infinity; // 7.12.9: sağlık bilinmiyorsa gönderme
     return DB.run.advNext || 0;
   }
   async function advRun() {
@@ -2905,12 +2935,12 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const later = (w, why) => { mutate((d) => { d.run.advNext = now() + w; d.run.advNote = why; }); setJob(null); };
     if (j.c > 6) { later(30 * MIN, "İş uzadı"); return; }
     // 7.12.9: göndermeden hemen önce sağlığı tekrar kontrol et (bayat bilgiyle yarı ölü kahraman maceraya gitmesin)
-    { const H = readHero() || DB.run.hero || {}; const mn = cfg().advMinHp || 40;
+    { const H = readHero() || DB.run.hero || {}; const mn = advNeed(H);
       if (H.dead || H.health == null || H.health < mn || now() - (H.at || 0) > 2 * MIN) { later(10 * MIN, "Kahraman sağlığı " + (H.health == null ? "okunamadı" : "%" + Math.round(H.health)) + ", macera bekliyor"); if (H.health != null && H.health < mn) log("info", "🧭 Kahraman sağlığı %" + Math.round(H.health) + " (en az %" + mn + " lazım), maceraya gönderilmedi"); return; } }
     if (location.pathname === "/start_adventure.php") {
       await sleep(rnd(1200, 2400));
       const b = $("button#start, #start, .adventureSendButton button");
-      if (b && !b.disabled && !costsGold(b)) { actMark(); later(rnd(3, 6) * MIN, "Kahraman macerada"); log("ok", "🧭 Kahraman maceraya gönderildi"); b.click(); }
+      if (b && !b.disabled && !costsGold(b)) { actMark(); later(rnd(3, 6) * MIN, "Kahraman macerada"); mutate((d) => { d.run.advHp = { hp: ((d.run.hero || {}).health) || 100, t: now() }; }); log("ok", "🧭 Kahraman maceraya gönderildi"); b.click(); }
       else { later(tryW("adv", 30 * MIN), "Macera başlat düğmesi yok"); goHome(); }
       return;
     }
@@ -2933,7 +2963,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (btn.tagName === "A") { btn.click(); return; }
     btn.click();
     for (let i = 0; i < 6; i++) { await sleep(300); const c = $(".dialogWrapper button.green, #dialogContent button.green, .modal button.green"); if (c && !costsGold(c) && !/purple|videoFeature/.test(c.className)) { c.click(); break; } }
-    later(rnd(3, 6) * MIN, "Kahraman macerada"); log("ok", "🧭 Kahraman maceraya gönderildi");
+    later(rnd(3, 6) * MIN, "Kahraman macerada"); mutate((d) => { d.run.advHp = { hp: ((d.run.hero || {}).health) || 100, t: now() }; }); log("ok", "🧭 Kahraman maceraya gönderildi");
     await sleep(rnd(2500, 4000)); goHome();
   }
   addTask({ id: "adv", name: "Kahraman macerası", navigates: true, enabled: () => cfg().advOn, due: advDue, run: advRun });
@@ -2950,14 +2980,14 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const q = await fetch("/api/v1/hero/v2/screen/attributes", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } }); if (!q.ok) throw new Error("kahraman sayfası " + q.status);
     const d = await q.json(), H = d.hero || {}, S = (d.heroState || {}).status || {}, pw = ((H.attributes || {}).power || {}).value;
     if (typeof H.health !== "number" || !(pw > 0)) throw new Error("kahraman gücü okunamadı");
-    return { hp: H.health, power: +pw, xp: +H.experience || 0, speed: +H.speed || 14, did: S.inVillage && S.inVillage.id && !(d.heroState || {}).isRegenerating && !d.revive ? String(S.inVillage.id) : null };
+    return { hp: H.health, free: +H.freePoints || 0, power: +pw, xp: +H.experience || 0, speed: +H.speed || 14, did: S.inVillage && S.inVillage.id && !(d.heroState || {}).isRegenerating && !d.revive ? String(S.inVillage.id) : null };
   }
   function huntDue() {
     if (job() && job().type === "hunt") return 0;
     const c = cfg(), h = DB.run.hero; if (!c.heroHunt || !h || h.home !== true || h.dead || h.health == null) return Infinity;
     if (DB.run.hunt) return DB.run.hunt.t + 4 * MIN;
     if (h.health < c.heroHuntHp || truceHit(now() + 5 * MIN)) return Infinity;
-    if (c.advOn && h.adv > 0 && h.health >= c.advMinHp && (DB.run.advNext || 0) < now() + 4 * MIN) return Infinity; // önce macera
+    if (c.advOn && h.adv > 0 && h.health >= advNeed(h) && (DB.run.advNext || 0) < now() + 4 * MIN) return Infinity; // önce macera
     return DB.run.huntNext || 0;
   }
   async function huntTile(x, y) {
@@ -5028,6 +5058,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     try { const cp = readCP(); if (cp && (!DB.run.cp || DB.run.cp.now !== cp.now || DB.run.cp.need !== cp.need)) mutate((d) => { d.run.cp = Object.assign(cp, { t: now() }); }); } catch (e) { /* yok */ }
     try { autoSetup(); } catch (e) { /* yok */ }
     try { cpBarTick(); prepTick(); siteTick(); } catch (e) { /* yok */ }
+    try { if (!DB.run.mig7380) mutate((d) => { d.run.mig7380 = 1; d.cfg.ptsMode = "yok"; }); advWatch(); if (cfg().running) ptsWatch(); } catch (e) { /* yok */ }
     const st = status();
     lastSay = st.text;
     if (/^Saatlik/.test(st.text) && now() - limLog > 30 * MIN) { limLog = now(); log("warn", "⏸ " + st.text); }
@@ -5274,6 +5305,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const v = DB.villages[DB.activeDid] || {};
     { const A = DB.run.attacks || {}; const ks = Object.keys(A); if (c.atkOn && ks.length) card.appendChild(el("div", "font-size:13px;font-weight:800;color:#fecaca;background:#7f1d1d;border-radius:10px;padding:8px 10px;margin-top:8px", "⚠️ SALDIRI: " + ks.map((d) => (A[d].name || (DB.villages[d] || {}).name || d) + (A[d].arrive ? " (" + clock(A[d].arrive) + ")" : "")).join(", "))); }
     if (window.Notification && Notification.permission === "default" && c.atkOn) card.appendChild(tap(el("div", "display:inline-block;padding:6px 12px;border-radius:10px;background:#334155;font-weight:700;font-size:12px;margin-top:8px", "🔔 Saldırı bildirimine izin ver"), () => { try { Notification.requestPermission().then(() => render()); } catch (e) {} }));
+    if (DB.run.ptsFree > 0 && cfg().ptsMode === "yok") card.appendChild(el("div", "font-size:14px;font-weight:700;color:#fde68a;background:#0f2a44;border-radius:10px;padding:8px 10px;margin-top:8px", "⭐ Kahramanda " + DB.run.ptsFree + " boş puan var. Oyunda kahraman resmi → Özellikler, elinle dağıt"));
     { const h = DB.run.hero; if (h) card.appendChild(el("div", "font-size:12px;color:#fde68a;margin-top:6px", "🦸 Kahraman: " + (h.dead ? "ölü" + (DB.run.reviveNote ? " · " + DB.run.reviveNote : "") : h.home ? "evde" : "yolda") + (h.health != null ? " · can %" + h.health : "") + (h.adv ? " · " + h.adv + " macera" : "") + (DB.run.advNote ? " · " + DB.run.advNote : ""))); }
     { const cpa = cpDailyAll(), cp = DB.run.cp; if (cpa) card.appendChild(el("div", "font-size:12px;color:#c4b5fd;margin-top:6px", "🏛️ Kültür puanı ~" + fmtN(Math.max(cpa, (cp && cp.day) || 0)) + "/gün" + (cp ? " · " + fmtN(cp.now) + " / " + fmtN(cp.need) + (cp.need > cp.now ? " (~" + dur(cpLeft() || 0) + ")" : " ✔") : ""))); }
     if (c.gfOn) card.appendChild(el("div", "font-size:12px;color:#a7f3d0;margin-top:6px", "📜 Gold Club: " + (DB.run.gfNote || "bekliyor") + (DB.run.gfNext ? " · sonraki " + clock(DB.run.gfNext) : "")));
@@ -5782,11 +5814,11 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     ]],
     ["hero", "🦸", "Kahraman", [
       ["advOn", "Kahramanı maceraya gönder", "bool", "En kolay maceradan başlar."],
-      ["advMinHp", "Maceraya çıkarken canı en az % kaç olsun", "num", null, null, 5],
+      ["advMinHp", "Maceraya çıkarken canı en az % kaç olsun", "num", "Betty son maceralarda giden cana bakar, gerekirse bunu kendisi yükseltir. Zayıf kahraman ölmeyecek canı yoksa bekler.", null, 5],
       ["ointOn", "Canı azsa merhem kullan", "bool"],
       ["reviveOn", "Ölünce kaynakla dirilt", "bool"],
       ["bucketOn", "Ölünce önce su kovası kullan", "bool"],
-      ["ptsMode", "Kahraman puanları nereye verilsin", "pick", "VİDEO: 7. seviyeye kadar savaş gücü, sonra kaynak. HEP GÜÇ / HEP KAYNAK. DOKUNMA: sen dağıtırsın.", [["video", "VİDEO"], ["guc", "HEP GÜÇ"], ["kaynak", "HEP KAYNAK"], ["yok", "DOKUNMA"]]],
+      ["ptsMode", "Kahraman puanları nereye verilsin", "pick", "BEN VERECEĞİM: Betty dokunmaz, puan gelince haber verir. VİDEO: 7. seviyeye kadar savaş gücü, sonra kaynak. HEP GÜÇ / HEP KAYNAK.", [["yok", "BEN VERECEĞİM"], ["video", "VİDEO"], ["guc", "HEP GÜÇ"], ["kaynak", "HEP KAYNAK"]]],
       ["heroProd", "Kahraman en çok eksik olan kaynağı üretsin", "bool", "12 saatte bir bakar."],
     ]],
     ["zaman", "⏰", "Çalışma zamanı ve molalar", [
