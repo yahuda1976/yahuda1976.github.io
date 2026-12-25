@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.39.0
+// @version      7.39.1
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.39.0";
+  const VER = "7.39.1";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -204,6 +204,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (!DB.run.mig7136) { DB.run.bgRaidBad = 0; for (const id in DB.villages) DB.villages[id].raidNext = 0; DB.run.mig7136 = 1; save(); }
   if (!DB.run.mig7137) { DB.run.bgRaidBad = 0; DB.run.tileApiBad = 0; DB.run.advNext = 0; DB.run.tf = {}; for (const id in DB.villages) DB.villages[id].raidNext = 0; DB.run.mig7137 = 1; save(); }
   if (!DB.run.mig7139) { DB.run.bgRaidBad = 0; DB.run.tileApiBad = 0; DB.run.hprodNext = 0; DB.run.mig7139 = 1; save(); }
+  if (!DB.run.mig7391) { DB.run.mig7391 = 1; if ((DB.run.stopO || 0) > Date.now()) { DB.run.orCap = { r: 20, at: Date.now() }; for (const id in DB.villages) DB.villages[id].raidNext = 0; } DB.run.stopO = 0; if (Object.keys(DB.villages).length) save(); }
   if (!DB.run.mig7140) { if (!(DB.cfg.orRadius >= 25)) DB.cfg.orRadius = 25; DB.run.orWide = 0; DB.run.orRescan = 1; DB.run.bgRaidBad = 0; for (const id in DB.villages) DB.villages[id].raidNext = 0; DB.run.mig7140 = 1; save(); }
   if (!DB.run.mig7150) { DB.cfg.orRadius = 30; DB.cfg.inR = 30; DB.cfg.inDays = 1; DB.cfg.infR = 10; DB.cfg.orUnit = 0; if (DB.run.setupDone) DB.cfg.inOn = true; DB.run.orWide = 0; DB.run.orRescan = 1; DB.run.inaForce = 1; DB.run.bgRaidBad = 0; for (const id in DB.villages) { DB.villages[id].raidU = 0; DB.villages[id].raidNext = 0; } DB.run.mig7150 = 1; save(); }
   if (!DB.run.mig7162) { DB.run.inaForce = 1; DB.run.mig7162 = 1; save(); }
@@ -1711,7 +1712,15 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const homeOf = (inp) => { if (!inp || inp.disabled) return 0; const e = (inp.closest("td") || inp.parentElement || inp).querySelector("a, span.none, .value"); return e ? (num(e.textContent) || 0) : 0; };
   // 7.13.1: TOPLU YAĞMA: evdeki bütün yağma askerleri boş vahalara dağıtılır, sayfa açmadan arka planda peş peşe gönderilir.
   // Her turda en çok 60 sn sürer; aralarda sıradaki kısa işler (inşaat, eğitim, ödül) yapılır, sonra yağmaya devam edilir.
-  const orR = () => Math.max(3, Math.min(30, (cfg().orRadius || 15) + (DB.run.orWide || 0)));
+  // 7.39.1: vahalar zarar edince hepsi kapanmaz, çember 30 → 20 → 15 → 10 daralır; 12 saat zararsız geçerse bir basamak geri açılır
+  const orBase = () => Math.max(3, Math.min(30, (cfg().orRadius || 15) + (DB.run.orWide || 0)));
+  const ORS = [10, 15, 20];
+  const orR = () => { const k = DB.run.orCap; return k ? Math.min(orBase(), k.r) : orBase(); };
+  function orCapTick() {
+    const k = DB.run.orCap; if (!k || now() - k.at < 12 * 60 * MIN) return;
+    const n = ORS.find((x) => x > k.r) || 99; mutate((d) => { d.run.orCap = n >= orBase() ? null : { r: n, at: now() }; });
+    log("info", "🌳 Vahalar 12 saattir zarar etmiyor: arama " + Math.min(n, orBase()) + " kareye geri açıldı");
+  }
   // Vaha penceresi: hayvan var mı, sahibi var mı, son raporda ne getirmiş? n: kaç asker yetiyor
   // 7.13.6: gerçek oyunda vaha penceresi sayfanın içinde gelmiyor, ayrı istekle doluyor. Önce o istek; olmazsa null (haritadan bakılır)
   async function tileGet(x, y) {
@@ -1844,8 +1853,10 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   function bookAdd(k, L, did, r, u, n) {
     if (!n) return; const v = DB.villages[did] || {}, d = v.x != null ? dist(L, v) : 0, at = Math.min(now(), ((L.last || {})[did] || now()) + travelMin(u, d) * MIN), hr = new Date(at).getHours(), pl = L.kind === "inact", l = r.total || 0, full = r.cap && l >= r.cap * 0.95 ? 1 : 0;
     const cost = r.lost ? Math.min(n, r.dead || (r.ic === 3 ? n : 1)) * (uCost(u) || [0]).reduce((a, x) => a + x, 0) : 0;
-    { const q = pl ? "p" : "o", R = BOOK.roll = BOOK.roll || { o: [], p: [] }; R[q] = [[l, pl && !defOf(k) ? Math.round(cost / 2) : cost]].concat(R[q] || []).slice(0, 40); /* ilk tanışma kaybı yarım sayılır: o köyün savunması bir kere öğreniliyor */ const sl = R[q].reduce((a, x) => a + x[0], 0), sc = R[q].reduce((a, x) => a + x[1], 0);
-      if (R[q].length >= (pl ? 20 : 12) && sc > sl && sc >= (pl ? 6000 : 3000)) { R[q] = []; mutate((d) => { d.run[pl ? "stopP" : "stopO"] = now() + (pl ? 3 : 6) * 60 * MIN; }); log("err", "🛑 ZARAR FRENİ: " + (pl ? "oyuncu köylerinde" : "vahalarda") + " ölen askerin bedeli (" + fmtN(sc) + ") gelen kaynağı (" + fmtN(sl) + ") geçti. " + (pl ? "Oyunculara" : "Vahalara") + (pl ? " 3" : " 6") + " saat asker gitmeyecek, sonra yeniden denenecek"); }
+    if (pl || d <= orR() + 0.5) { const q = pl ? "p" : "o", R = BOOK.roll = BOOK.roll || { o: [], p: [] }; R[q] = [[l, pl && !defOf(k) ? Math.round(cost / 2) : cost]].concat(R[q] || []).slice(0, 40); /* ilk tanışma kaybı yarım sayılır: o köyün savunması bir kere öğreniliyor */ const sl = R[q].reduce((a, x) => a + x[0], 0), sc = R[q].reduce((a, x) => a + x[1], 0);
+      if (!pl && R[q].length >= 12 && sc > sl && sc >= 3000) { R[q] = []; const c0 = orR(), n = ORS.slice().reverse().find((x) => x < c0); mutate((d) => { d.run.orCap = { r: n || Math.min(10, c0), at: now() }; });
+        log("warn", "🌳 Vahalarda ölen askerin bedeli (" + fmtN(sc) + ") gelen kaynağı (" + fmtN(sl) + ") geçti: " + (n ? "arama " + c0 + " kareden " + n + " kareye daraltıldı, yakın vahalara devam" : "arama zaten en dar halinde (" + c0 + " kare), yakın vahalara devam")); }
+      if (pl && R[q].length >= 20 && sc > sl && sc >= 6000) { R[q] = []; mutate((d) => { d.run[pl ? "stopP" : "stopO"] = now() + (pl ? 3 : 6) * 60 * MIN; }); log("err", "🛑 ZARAR FRENİ: " + (pl ? "oyuncu köylerinde" : "vahalarda") + " ölen askerin bedeli (" + fmtN(sc) + ") gelen kaynağı (" + fmtN(sl) + ") geçti. " + (pl ? "Oyunculara" : "Vahalara") + (pl ? " 3" : " 6") + " saat asker gitmeyecek, sonra yeniden denenecek"); }
       const tb = travelMin(u, d), tk = (pl ? "p" : "o") + (tb < 10 ? "0-10" : tb < 20 ? "10-20" : tb < 30 ? "20-30" : tb < 45 ? "30-45" : "45+"), M = BOOK.tm = BOOK.tm || {}, Z = M[tk] = M[tk] || [0, 0, 0, 0]; Z[0]++; Z[1] += l; Z[2] += r.lost ? 1 : 0; Z[3] += cost;
       if (tk === "o20-30" || tk === "o30-45") { const B = BOOK.rb = BOOK.rb || {}, A = B[tk] = [[l, cost]].concat(B[tk] || []).slice(0, 15), al = A.reduce((a, x) => a + x[0], 0), ac = A.reduce((a, x) => a + x[1], 0); if (A.length >= 6 && ac > al && ac >= 2000) { B[tk] = []; const b = tk.slice(1); mutate((d) => { d.run["stopB" + b] = now() + 24 * 60 * MIN; }); log("warn", "🌳 " + b + " dakika uzaktaki vahalar zarar etti (ölen " + fmtN(ac) + ", gelen " + fmtN(al) + "): 24 saat oralara gidilmeyecek, yakınlara devam"); } } }
     const add = (o) => { o.c = (o.c || 0) + cost; o.n = (o.n || 0) + 1; o.l = (o.l || 0) + l; o.s = (o.s || 0) + n; o.x = (o.x || 0) + (r.lost ? 1 : 0); o.f = (o.f || 0) + full; return o; };
@@ -1990,7 +2001,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     else if (rest < c.orMin) { wait = rnd(90, 150) * 1000; note = "Bütün askerler yağmada, dönenler tekrar çıkacak"; }
     else if (!can) {
       wait = (rest >= 20 ? rnd(40, 70) : rnd(90, 150)) * 1000; note = "Köyde " + rest + " asker var, uygun boş vaha kalmadı";
-      if (rest >= 20 && orR() < 30) { mutate((d) => { d.run.orWide = 30 - (cfg().orRadius || 15); }); OAS.at = 0; saveOas(); log("info", "🏹 " + name + ": " + rest + " asker boşta, arama 30 kareye genişletildi"); }
+      if (rest >= 20 && orBase() < 30 && !DB.run.orCap) { mutate((d) => { d.run.orWide = 30 - (cfg().orRadius || 15); }); OAS.at = 0; saveOas(); log("info", "🏹 " + name + ": " + rest + " asker boşta, arama 30 kareye genişletildi"); }
       if (rest >= 20 && OAS.at && !OAS.job && now() - (DB.run.orWhyAt || 0) > 15 * MIN) {
         const A = Object.values(OAS.list).filter((o) => o.kind !== "inact" && dist(o, v) <= orR()), own = A.filter((o) => !o.free).length, an = A.filter((o) => o.free && Object.keys(o.animals || {}).length).length, ps = A.filter((o) => o.free && !Object.keys(o.animals || {}).length && (o.pause || 0) > now()).length, rc = A.filter((o) => o.free && !Object.keys(o.animals || {}).length && !((o.pause || 0) > now()) && now() - ((o.last || {})[did] || 0) < every * MIN).length;
         mutate((d) => { d.run.orWhyAt = now(); });
@@ -5176,7 +5187,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   } catch (e) { /* yok */ }
   let ivAt = now();
   setInterval(() => { // 7.36.2: telefon sayfayı uyuttuysa kaç dakika olduğunu yaz
-    const g = now() - ivAt; ivAt = now(); if (g < 4 * MIN || !cfg().running) return;
+    try { orCapTick(); } catch (e) { /* sonra */ } const g = now() - ivAt; ivAt = now(); if (g < 4 * MIN || !cfg().running) return;
     if (DB.run.job) mutate((d) => { d.run.job.t = now(); });
     log("warn", "😴 Telefon Betty'yi " + dur(g) + " uyutmuş (" + clock(now() - g) + " – " + clock(now()) + "), devam ediyor");
   }, 30000);
