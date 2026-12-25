@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.38.0
+// @version      7.38.1
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -36,6 +36,16 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
 })();
 
 (function () {
+  // 7.38.1: sayfa yarım yüklenip kalırsa (ekran kapalıyken internet teklemesi) Betty hiç başlayamıyordu: 40 sn sonra sayfayı yeniden aç
+  if (window.top === window && !window.__bettyTick) {
+    window.__bettyTick = Date.now(); setInterval(() => { window.__bettyTick = Date.now(); }, 15000);
+    const guard = () => {
+      if (window.__betty7) return;
+      const ac = new AbortController(), t = setTimeout(() => ac.abort(), 10000);
+      fetch("/favicon.ico?" + Date.now(), { cache: "no-store", signal: ac.signal }).then(() => { clearTimeout(t); if (window.__betty7) return; try { localStorage.setItem("betty7stall", JSON.stringify({ t: Date.now(), p: location.pathname, r: document.readyState })); } catch (e) { /* dolu */ } location.replace("/dorf1.php"); }, () => { clearTimeout(t); setTimeout(guard, 20000); });
+    };
+    setTimeout(guard, 40000);
+  }
   if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", () => setTimeout(bettyMain, 50)); } else bettyMain();
   function bettyMain() {
   "use strict";
@@ -43,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.38.0";
+  const VER = "7.38.1";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -3040,7 +3050,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (cf) {
       const val = (k) => { const e = $$('input[name="' + k + '"]').pop(); return e ? e.value : null; };
       const oth = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].some((u) => (+val("troops[0][t" + u + "]") || 0) > 0);
-      if (oth || +val("x") !== j.x || +val("y") !== j.y || (+val("troops[0][t11]") || 0) !== 1 || val("eventType") !== "3") { bad("onay sayfası uyuşmadı"); return; }
+      if (oth || +val("x") !== j.x || +val("y") !== j.y || (+val("troops[0][t11]") || 0) !== 1 || !/^[34]$/.test(val("eventType") || "")) { bad("onay sayfası uyuşmadı (hedef " + val("x") + "|" + val("y") + ", kahraman " + val("troops[0][t11]") + ", tür " + val("eventType") + ")"); return; } // oyun, vahaya saldırıyı kendisi yağmaya (4) çevirir
       let an = null; try { an = await huntTile(j.x, j.y); } catch (e) { /* okunamadı */ } // son anda bir daha say
       if (!an || !huntXp(an) || huntLoss(an, j.power) > huntCap(j.hp)) { bad(an ? "hayvanlar değişmiş (" + beastText(an) + ")" : "vaha son anda okunamadı"); return; }
       mutate((d) => { Object.assign(d.run.job, { step: "verify", t: now(), an, loss: huntLoss(an, j.power) }); });
@@ -5139,6 +5149,10 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     setTimeout(loop, DB.run.job || hadJob || workedTick ? rnd(400, 900) : rnd(3500, 7000));
   }
   // 7.13: emniyet: döngü 6 dakika boyunca hiç dönmezse sayfayı yenile
+  try { // sayfa donması kayıtları: hem Betty'nin kendi koruması hem uygulama
+    const q = JSON.parse(localStorage.getItem("betty7stall") || "null"); if (q) { localStorage.removeItem("betty7stall"); log("info", "🔄 " + clock(q.t) + ": sayfa yarım yüklenip kalmıştı (" + q.p + "), yeniden açıldı"); }
+    const a = window.BettyApp && BettyApp.news ? BettyApp.news() : ""; for (const l of (a || "").split("\n")) if (l) log("info", "🔄 " + l);
+  } catch (e) { /* yok */ }
   let ivAt = now();
   setInterval(() => { // 7.36.2: telefon sayfayı uyuttuysa kaç dakika olduğunu yaz
     const g = now() - ivAt; ivAt = now(); if (g < 4 * MIN || !cfg().running) return;
