@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.36.2
+// @version      7.37.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -43,7 +43,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.36.2";
+  const VER = "7.37.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -155,7 +155,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     infR: 10, inOn: false, inNoAlly: true, inR: 30, inDays: 1, inMaxPop: 0, ofOn: true, ofFill: 95, starveGuard: true,
     hubDid: "", merchKeep: 25, pullOn: true, pullFill: 60, pullMin: 3000, pullEvery: 120,
     groupOn: false, groupEvery: 20, groupMax: 15, routeOn: true, watchS: 60, ofShip: true,
-    fdOn: true, tsOn: false, tsMax: 20, healOn: true, heroProd: true, heroHunt: true, heroHuntHp: 60,
+    fdOn: true, tsOn: false, tsMax: 20, healOn: true, heroProd: true, heroHunt: true, heroHuntHp: 60, heroHuntLoss: 20, heroHuntR: 20,
   };
   // 7.10 öncesi kurulumlar: o zamanki varsayılanlar korunur, kurulum ekranı çıkmaz
   const OLDDEF = { evOn: true, evRes: true };
@@ -2938,8 +2938,102 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
   addTask({ id: "adv", name: "Kahraman macerası", navigates: true, enabled: () => cfg().advOn, due: advDue, run: advRun });
 
+  // --- 7.37: Kahraman avı: kahraman TEK BAŞINA az hayvanlı vahaya gider, hayvanları keser (tecrübe + heybeye kaynak). Önce macera, sonra av.
+  // Normal saldırıda kazananın kaybı ≈ (savunma / güç)^1.5. İlk avda çok küçük vaha seçilir; dönüşte gerçek can kaybı ölçülür, hesap ona göre düzeltilir.
+  const huntXp = (an) => Object.keys(an || {}).reduce((a, k) => a + (BUPK[k] || 1) * an[k], 0);
+  function huntLoss(an, power) {
+    let D = 10; for (const k in an) D += (BEAST[k] ? Math.max(BEAST[k][0], BEAST[k][1]) : 600) * an[k];
+    return 100 * Math.pow(D / Math.max(1, power), 1.5) * Math.max(1, DB.run.huntCal || 1);
+  }
+  const huntCap = (hp) => Math.min(DB.run.huntCal ? cfg().heroHuntLoss : 8, (hp - 35) / 2); // en kötü ihtimalde bile can %35'in altına inmez
+  async function heroScreen() {
+    const q = await fetch("/api/v1/hero/v2/screen/attributes", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } }); if (!q.ok) throw new Error("kahraman sayfası " + q.status);
+    const d = await q.json(), H = d.hero || {}, S = (d.heroState || {}).status || {}, pw = ((H.attributes || {}).power || {}).value;
+    if (typeof H.health !== "number" || !(pw > 0)) throw new Error("kahraman gücü okunamadı");
+    return { hp: H.health, power: +pw, xp: +H.experience || 0, speed: +H.speed || 14, did: S.inVillage && S.inVillage.id && !(d.heroState || {}).isRegenerating && !d.revive ? String(S.inVillage.id) : null };
+  }
+  function huntDue() {
+    if (job() && job().type === "hunt") return 0;
+    const c = cfg(), h = DB.run.hero; if (!c.heroHunt || !h || h.home !== true || h.dead || h.health == null) return Infinity;
+    if (DB.run.hunt) return DB.run.hunt.t + 4 * MIN;
+    if (h.health < c.heroHuntHp || truceHit(now() + 5 * MIN)) return Infinity;
+    if (c.advOn && h.adv > 0 && h.health >= c.advMinHp && (DB.run.advNext || 0) < now() + 4 * MIN) return Infinity; // önce macera
+    return DB.run.huntNext || 0;
+  }
+  async function huntTile(x, y) {
+    const t = (await mapArea(x, y)).map(tileInfo).find((q) => q && q.x === x && q.y === y); if (!t || !t.free) return null;
+    const an = Object.assign({}, t.animals), w = await tileGet(x, y);
+    if (w) { if ($("#village_info", w) || $('a[href*="/profile"], a[href*="spieler.php"]', w)) return null; const b = beastsInText(w); for (const k in b) an[k] = Math.max(an[k] || 0, b[k]); }
+    return an;
+  }
+  async function huntRun() {
+    const later = (w, why) => { mutate((d) => { d.run.huntNext = now() + w; d.run.huntNote = why; }); if (job() && job().type === "hunt") setJob(null); };
+    let j = job(); const c = cfg();
+    if (!j) {
+      let H; try { H = await heroScreen(); } catch (e) { later(20 * MIN, e.message); return; }
+      const L = DB.run.hunt;
+      if (L) { // avdan döndü mü? gerçek kaybı ölç
+        if (!H.did) { mutate((d) => { d.run.hunt.t = now(); }); return; }
+        const lost = Math.max(0, L.hp - H.hp), got = Math.max(0, H.xp - L.xp), k = got > 0 ? Math.max(1, Math.min(5, (lost + 1) / Math.max(1, L.raw))) : 1;
+        mutate((d) => { d.run.hunt = null; if (got > 0) { d.run.huntCal = Math.round((d.run.huntCal ? Math.max(k, d.run.huntCal * 0.7) : k) * 100) / 100; d.run.huntN = (d.run.huntN || 0) + 1; } });
+        log("ok", "🗡️ Kahraman avdan döndü (" + L.x + "|" + L.y + "): +" + got + " tecrübe, can %" + Math.round(L.hp) + " → %" + Math.round(H.hp));
+        later(20000, "Avdan döndü"); return;
+      }
+      if (!H.did || !DB.villages[H.did]) { later(10 * MIN, "Kahraman köyde değil"); return; }
+      if (H.hp < c.heroHuntHp) { later(20 * MIN, "Can %" + Math.round(H.hp) + ", en az %" + c.heroHuntHp + " lazım"); return; }
+      const v = DB.villages[H.did], cap = huntCap(H.hp), P = [];
+      for (const k in OAS.list) { const o = OAS.list[k]; if (!o.free || o.kind === "inact" || !hasBeast(o) || (o.huntNo || 0) > now()) continue; const D = dist(o, v); if (D > c.heroHuntR) continue; const l = huntLoss(o.animals, H.power); if (l > cap) continue; P.push({ o, D, s: huntXp(o.animals) / ((2 * D) / H.speed + l / 2.5) }); } // tecrübe / (yol + canın geri dolma süresi)
+      P.sort((a, b) => b.s - a.s);
+      for (const p of P.slice(0, 5)) {
+        let an = null; try { an = await huntTile(p.o.x, p.o.y); } catch (e) { continue; }
+        if (an) { const o = OAS.list[p.o.x + "|" + p.o.y] || p.o; o.animals = an; o.seen = now(); saveOas(); }
+        const l = an && huntXp(an) ? huntLoss(an, H.power) : 0; if (!l || l > cap) { p.o.huntNo = now() + 30 * MIN; continue; }
+        const w1 = (p.D / H.speed) * 60 * MIN; if (truceHit(now() + w1) || truceHit(now() + w1 / 2)) continue;
+        j = { type: "hunt", did: H.did, x: p.o.x, y: p.o.y, an, loss: l, power: H.power, hp: H.hp, xp: H.xp, step: "go", t: now(), c: 0 }; break;
+      }
+      saveOas();
+      if (!j) { later(rnd(25, 40) * MIN, P.length ? "Seçilen vahalar değişmiş" : "Yakında canına uygun az hayvanlı vaha yok"); return; }
+      setJob(j);
+    }
+    mutate((d) => { if (d.run.job) d.run.job.c = (d.run.job.c || 0) + 1; });
+    const bad = (why, w) => { const o = OAS.list[j.x + "|" + j.y]; if (o) { o.huntNo = now() + 60 * MIN; saveOas(); } later(w || 10 * MIN, why); log("info", "🗡️ Kahraman avı (" + j.x + "|" + j.y + ") yapılmadı: " + why); goHome(); };
+    if (j.c > 9) { bad("iş uzadı", 30 * MIN); return; }
+    const cf = $("#confirmSendTroops, button.rallyPointConfirm"), err = () => clean(($("#build .error, #build .errorMessage, .error") || {}).textContent || "").trim().slice(0, 100);
+    if (j.step === "verify") {
+      if (cf && now() - j.t < 9000) return;
+      if (cf || $("#troopSendForm") || $('#build input[name^="troop[t"]')) { const m = err(); if (m || cf || now() - j.t > 9000) { bad(m || "gönderilemedi", 20 * MIN); return; } }
+      const o = OAS.list[j.x + "|" + j.y]; if (o) { o.huntNo = now() + 3 * 60 * MIN; saveOas(); }
+      mutate((d) => { d.run.hunt = { t: now(), x: j.x, y: j.y, hp: j.hp, xp: j.xp, raw: j.loss / Math.max(1, d.run.huntCal || 1) }; if (d.run.hero) d.run.hero.home = false; }); hudAt = 0;
+      later(10 * MIN, "Kahraman avda");
+      log("ok", "🗡️ Kahraman tek başına ava gitti: (" + j.x + "|" + j.y + ") · " + beastText(j.an) + " · tahmini can kaybı %" + Math.max(1, Math.round(j.loss)) + ", heybeye ~" + fmtN(bounty(j.an)) + " kaynak"); goHome(); return;
+    }
+    if (cf) {
+      const val = (k) => { const e = $$('input[name="' + k + '"]').pop(); return e ? e.value : null; };
+      const oth = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].some((u) => (+val("troops[0][t" + u + "]") || 0) > 0);
+      if (oth || +val("x") !== j.x || +val("y") !== j.y || (+val("troops[0][t11]") || 0) !== 1 || val("eventType") !== "3") { bad("onay sayfası uyuşmadı"); return; }
+      let an = null; try { an = await huntTile(j.x, j.y); } catch (e) { /* okunamadı */ } // son anda bir daha say
+      if (!an || !huntXp(an) || huntLoss(an, j.power) > huntCap(j.hp)) { bad(an ? "hayvanlar değişmiş (" + beastText(an) + ")" : "vaha son anda okunamadı"); return; }
+      mutate((d) => { Object.assign(d.run.job, { step: "verify", t: now(), an, loss: huntLoss(an, j.power) }); });
+      actMark(); cf.click(); return;
+    }
+    const form = $("#troopSendForm") || ($('input[name="troop[t11]"]') || { closest: () => null }).closest("form");
+    if (!form || pageKind() !== "build" || DB.activeDid !== j.did) { if (j.step === "form" && now() - j.t > 4000 && pageKind() === "build" && err()) { bad(err()); return; } await sleep(rnd(1200, 2500)); nav("/build.php?newdid=" + j.did + "&gid=16&tt=2&x=" + j.x + "&y=" + j.y); return; }
+    if (j.step === "form" && now() - j.t > 4000) { bad(err() || "oyun kabul etmedi"); return; }
+    const hi = $('input[name="troop[t11]"], input[name="troops[0][t11]"], input[name$="[t11]"]', form), xi = $('input[name="x"]', form), yi = $('input[name="y"]', form), r3 = $('input[name="eventType"][value="3"]', form);
+    if (!hi || hi.disabled || !xi || !yi || !r3) { bad(!hi || hi.disabled ? "kahraman bu köyde değil" : "gönderme formu okunamadı", 15 * MIN); return; }
+    await sleep(rnd(900, 1800));
+    for (const e of $$('input[name^="troop[t"], input[name^="troops[0][t"]', form)) if (e !== hi && e.value) setVal(e, "");
+    setVal(hi, 1); setVal(xi, j.x); setVal(yi, j.y); r3.click(); await sleep(rnd(700, 1400));
+    const send = $('button[type="submit"]#ok, button#btn_ok, button[type="submit"][name="ok"], button[type="submit"]:not([name="back"])', form) || formBtn(form);
+    if (!send) { bad("Gönder düğmesi bulunamadı"); return; }
+    mutate((d) => { Object.assign(d.run.job, { step: "form", t: now() }); }); send.click();
+  }
+  addTask({ id: "hunt", name: "Kahraman avı", navigates: true, enabled: () => cfg().heroHunt, due: huntDue, run: huntRun });
+
   // --- Kahramanı kaynakla diriltme
+  function huntDead() { const h = DB.run.hero; if (!DB.run.hunt || !h || !h.dead) return; mutate((d) => { d.run.hunt = null; d.cfg.heroHunt = false; }); log("err", "🗡️ Kahraman avda öldü: av kapatıldı, Claude'a söyle"); tell("Betty: kahraman avda öldü", "Av kapatıldı", "betty-av"); }
   function reviveDue() {
+    huntDead();
     if (job() && job().type === "revive") return 0;
     const h = DB.run.hero; return cfg().reviveOn && h && h.dead ? (DB.run.reviveNext || 0) : Infinity;
   }
@@ -5647,7 +5741,9 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       ["orHunt", "Hayvanlı vahalara saldırıp hayvanları öldür", "bool", "KAPALI önerilir: asker kaybettirebilir."],
       ["huntRatio", "Hayvan avında kayıp, ganimetin en fazla % kaçı olabilir", "num", null, null, 5],
       ["orMaxLoss", "Hayvanlı vahada kabul edilen kayıp (%)", "num", "Az = daha çok asker gönderir.", null, 1],
-      ["heroHunt", "Kahraman yalnız başına küçük vahaları avlasın", "bool", "Puanları savaş gücündeyse ve canı yeterliyse."],
+      ["heroHunt", "🗡️ Kahraman tek başına az hayvanlı vahaları avlasın", "bool", "Önce macera, macera yoksa av. Ölme ihtimali olan vahaya gitmez. Tecrübe kazanır, heybeye kaynak gelir."],
+      ["heroHuntLoss", "Bir avda en çok yüzde kaç can kaybetsin", "num", null, null, 5],
+      ["heroHuntR", "Kahraman en çok kaç kare uzağa ava gitsin", "num", null, null, 5],
       ["heroHuntHp", "Kahraman ava çıkarken canı en az % kaç olsun", "num", null, null, 5],
       ["glOn", "Yağmayı Gold Club listesiyle yolla", "bool", "Her turda tarar, Betty'nin eski listelerini siler, boş vahalardan ve oyuncu köylerinden yeni liste yapıp başlatır. Senin listelerine dokunmaz. Olmazsa kendiliğinden tek tek yollar."],
       ["glEvery", "Gold listesi turu en erken kaç dakikada bir", "num", null, null, 1],
