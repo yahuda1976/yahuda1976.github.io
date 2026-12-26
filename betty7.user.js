@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.44.1
+// @version      7.44.2
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.44.1";
+  const VER = "7.44.2";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -880,7 +880,13 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const first = out.splice(0, 1), rest = out.splice(0);
       out.push.apply(out, first);
       for (const t of fdPlanNeeds(v, S, capital)) push(t, "bitir-yık");
-      for (const t of armyNeeds(v, S, capital).slice(0, 1)) push(t, "ordu binası");
+      // 7.44.2: asker sırası uzunken iki inşaat yerinden biri hep Ahır'ın (sonra Kışla'nın): plan öbür yeri kullanır
+      const Q = (v.queue || []).filter((q) => !q.ends || q.ends > now()), need = (armySlow(v, 20) || armySlow(v, 19)) && !Q.some((q) => [19, 20].indexOf(qGid(q.name)) >= 0), A = armyNeeds(v, S, capital).slice(0, 1);
+      if (need && A.length) {
+        const old = out.splice(0); for (const t of A) push(t, "ordu binası");
+        if (out.length && Q.length && etaMs(out[0].cost, v) < 120 * MIN) return out; // son boş yer: ucuz iş kapmasın, kaynağı beklenir
+        out.push.apply(out, old);
+      } else for (const t of A) push(t, "ordu binası");
       out.push.apply(out, rest);
     }
     return out;
@@ -4458,10 +4464,11 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // 7.44: ORDU BİNALARI (yağma köyleri): Toplanma Noktası 20, Ahır 20, sonra Kışla 20, uzağa yağma varsa Turnuva Alanı. Ucuz seviye önce.
   // Ahır'ın sırası 45 dakikadan uzunsa bizi tutan kaynak değil Ahır'ın hızıdır: o zaman Ahır en öne geçer
   const farRaids = (v) => { let n = 0; if (v.x == null) return false; for (const k in OAS.list) { const o = OAS.list[k]; for (const d in o.last || {}) if (DB.villages[d] === v && now() - o.last[d] < 24 * 60 * MIN && dist(o, v) > 20 && ++n >= 5) return true; } return false; };
+  const armySlow = (v, b) => ((v.qEnd || {})[b] || 0) - now() > 45 * MIN; // asker sırası uzun: binanın hızı bizi tutuyor
   function armyNeeds(v, S, capital) {
     if (!v.raidOn || v.trainOff || youngV(v) || !lvOf(S, 20)) return [];
-    const at = (g, L, why, w) => { const lv = lvOf(S, g); if (lv >= L) return null; const t = needFor(S, g, lv + 1, capital, 0); return t ? Object.assign(t, { why, w: costOf(t.gid, t.to).reduce((a, b) => a + b, 0) * (w || 1) }) : null; }, stab = lvOf(S, 20), slow = ((v.qEnd || {})[20] || 0) - now() > 45 * MIN;
-    const A = [at(16, 20, "Toplanma Noktası 20"), at(20, 20, "atlılar daha hızlı bassın", slow ? 0.01 : 1), stab >= 20 ? at(19, 20, "yayalar daha hızlı bassın") : null, cfg().tsOn && lvOf(S, 16) >= 15 && farRaids(v) ? at(14, Math.min(cfg().tsMax, inRad() >= 50 ? 20 : 10), "20 kareden uzağa hızlı yağma") : null];
+    const at = (g, L, why, w) => { const lv = lvOf(S, g); if (lv >= L) return null; const t = needFor(S, g, lv + 1, capital, 0); return t ? Object.assign(t, { why, w: costOf(t.gid, t.to).reduce((a, b) => a + b, 0) * (w || 1) }) : null; }, stab = lvOf(S, 20), slow = armySlow(v, 20), kl = lvOf(S, 19);
+    const A = [at(16, 20, "Toplanma Noktası 20"), at(20, 20, "atlılar daha hızlı bassın", slow ? 0.01 : 1), kl && (stab >= 20 || (armySlow(v, 19) && kl <= stab - 2)) ? at(19, 20, "yayalar daha hızlı bassın", armySlow(v, 19) ? 0.001 : 1) : null, cfg().tsOn && lvOf(S, 16) >= 15 && farRaids(v) ? at(14, Math.min(cfg().tsMax, inRad() >= 50 ? 20 : 10), "20 kareden uzağa hızlı yağma") : null];
     return A.filter(Boolean).sort((a, b) => a.w - b.w);
   }
   function fdPlanNeeds(v, S, capital) {
