@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.50.6
+// @version      7.51.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.50.6";
+  const VER = "7.51.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1302,7 +1302,14 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const cavFirst = (v) => tribe() === 3 && unitCount(v, 4) + unitCount(v, 6) < CAVGOAL && activeGoals(v).some((g) => isCav(g.u) && trainable(v, g));
   const qEff = (v, u) => qLeft(v, u) - (isCav(u) && cavFirst(v) ? 90 * MIN : 0);
   const byQueue = (v) => (a, b) => (Math.abs(qEff(v, a.u) - qEff(v, b.u)) > 10 * MIN ? qEff(v, a.u) - qEff(v, b.u) : (a.u === v.lastU) - (b.u === v.lastU));
+  // Eğitim sırasındaki satırlar: [bittiği an, birlik, sayı] (Kısa yollar listesi için)
+  function queueList(did, b) {
+    const off = (tribe() - 1) * 10, L = [];
+    for (const tr of $$("#build table.under_progress tr")) { const x = clean(tr.textContent || ""), ic = $('[class*="unit"]', tr), u = +(((ic && ic.getAttribute("class")) || "").match(/\bu(\d+)\b/) || [])[1] - off, n = num((x.match(/\d[\d.,]*/) || [])[0]); const tm = $(".timer[value]", tr), h = x.match(/(\d+):(\d\d):(\d\d)/), sec = tm ? parseInt(tm.getAttribute("value"), 10) : h ? +h[1] * 3600 + +h[2] * 60 + +h[3] : NaN; if (u > 0 && u < 11 && n > 0 && sec >= 0) L.push([now() + sec * 1000, u, n]); }
+    vset(did, (o) => { o.qList = Object.assign({}, o.qList, { [b]: L.slice(0, 80) }); });
+  }
   function queueRead(did, u) {
+    try { queueList(did, UNITS[u].b); } catch (e) { /* liste şart değil */ }
     let m = 0; for (const t of $$("#build table")) for (const e of $$("td, .timer", t)) { const q = clean(e.textContent || "").trim().match(/^(\d+):(\d\d):(\d\d)$/); if (q) m = Math.max(m, (+q[1] * 3600 + +q[2] * 60 + +q[3]) * 1000); }
     const has = $$('#build input[name^="t"]').map((e) => +((e.getAttribute("name") || "").match(/^t(\d+)$/) || [])[1]).filter((n) => n > 0 && n < 9);
     vset(did, (o) => { o.qEnd = Object.assign({}, o.qEnd, { [UNITS[u].b]: now() + m }); if (has.length) { o.resOk = o.resOk || {}; o.needRes = o.needRes || {}; for (const n of has) { o.resOk[n] = 1; o.needRes[n] = 0; } } });
@@ -5985,7 +5992,91 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const panel = el("div", FONT + "position:fixed;z-index:2147483601;display:none;flex-direction:column;background:#0b1220;color:#e2e8f0;border:1px solid #1e3a5f;border-radius:20px;box-shadow:0 10px 30px #000a;overflow:hidden;transform-origin:left top");
   document.documentElement.appendChild(bub);
   document.documentElement.appendChild(panel);
-  panelEls = [bub, panel];
+  // 7.51.0 (kullanıcı 26.12): "Kısa yollar" listesi. Solda, ortadan aşağı; başlığa basınca açılır/kapanır. Satır hem bilgi verir hem ilgili sayfayı açar. Arka planda ek sayfa OKUMAZ: gelen yağma yalnız satırına basılınca okunur
+  const strip = el("div", FONT + "position:fixed;z-index:2147483590;transform-origin:left top;user-select:none;-webkit-user-select:none");
+  document.documentElement.appendChild(strip);
+  panelEls = [bub, panel, strip];
+  let stripMsg = "";
+  function backRows(doc, at) {
+    const O = [];
+    for (const b of $$(".troop_details, table.incomingTroops", doc)) {
+      const hd = clean(((b.rows && b.rows[0]) || b).textContent || ""); if (!/\binReturn/.test(b.className) && !/return from|rückkehr|dönüş|geri dön/i.test(hd)) continue;
+      const m = $(".timer[value], [class*='timer'][value]", b), tx = clean(b.textContent || "").match(/(\d+):(\d{2}):(\d{2})/), sec = m ? parseInt(m.getAttribute("value"), 10) : tx ? +tx[1] * 3600 + +tx[2] * 60 + +tx[3] : NaN; if (!(sec >= 0)) continue;
+      const tr = $$("tr", b).find((x) => /\d\s*\/\s*\d/.test(clean(x.textContent || ""))); // "150 / 300" yazan Ganimet satırı
+      const N = tr ? $$("td *", tr).filter((x) => !x.firstElementChild).map((x) => clean(x.textContent || "").trim()).filter((x) => /^\d[\d.,\s]*$/.test(x)).map((x) => num(x) || 0).slice(0, 4) : [];
+      O.push([Math.round(at + sec * 1000)].concat(N.length === 4 ? N : [0, 0, 0, 0]));
+    }
+    return O;
+  }
+  async function backRead() {
+    if (stripMsg) return; const did = DB.activeDid; stripMsg = "okunuyor…"; renderStrip();
+    try {
+      for (let i = 0; i < 40 && busy; i++) await sleep(500);
+      if (busy) { stripMsg = "Betty meşgul, birazdan bas"; renderStrip(); setTimeout(() => { stripMsg = ""; renderStrip(); }, 4000); return; }
+      busy = true; let L = [], more = 0;
+      try {
+        for (let g = 1; g <= 10; g++) {
+          const t0 = now(), doc = await fetchDoc("/build.php?gid=16&tt=1&filter=1&subfilters=1,2,3&page=" + g + (did && did !== "tek" ? "&newdid=" + did : "")), n = $$(".troop_details, table.incomingTroops", doc).length;
+          L = L.concat(backRows(doc, (t0 + now()) / 2)); stripMsg = L.length + " birlik…"; renderStrip();
+          if (n < 10) { more = 0; break; } more = 1; await sleep(rnd(300, 700));
+        }
+      } finally { busy = false; }
+      vset(did, (o) => { o.back = { t: now(), L, more }; }); stripMsg = "";
+    } catch (e) { stripMsg = "okunamadı, yine bas"; setTimeout(() => { stripMsg = ""; renderStrip(); }, 4000); }
+    renderStrip();
+  }
+  // Bütün köylerin toplam askeri (yoldakiler dahil) tek sayfadan
+  async function armyRead() {
+    const doc = await fetchDoc("/village/statistics/troops/own"), O = {};
+    for (const tr of $$("table tr", doc)) { const a = $('a[href*="newdid="]', tr), did = a && (a.getAttribute("href").match(/newdid=(\d+)/) || [])[1]; if (!did || !DB.villages[did]) continue; const N = $$("td", tr).slice(1).map((x) => num(clean(x.textContent || "").trim())); if (N.length >= 10 && N.every((x) => x != null)) O[did] = N; }
+    if (Object.keys(O).length) mutate((d) => { for (const k in O) if (d.villages[k]) d.villages[k].own = { t: now(), n: O[k] }; });
+  }
+  // Kullanıcı ekrana bakıyorken (son 2 dk dokunduysa) eskiyen sayılar kendiliğinden yenilenir; telefon başıboşken hiç okumaz
+  let stripBusy = 0;
+  async function stripFresh(force) {
+    if (cfg().stripOn === false || (DB.ui || {}).strip === 0 || ui.open || document.hidden || stripBusy || stripMsg || (!force && now() - userAt > 2 * MIN)) return;
+    const v = DB.villages[DB.activeDid]; if (!v || busy || job()) return; stripBusy = 1;
+    try {
+      if (now() - ((v.own || {}).t || 0) > 20 * MIN) { busy = true; try { await armyRead(); } catch (e) { /* sonra */ } finally { busy = false; } renderStrip(); }
+      if (rawLv(v, 16) && now() - ((v.back || {}).t || 0) > 10 * MIN) await backRead();
+    } finally { stripBusy = 0; }
+  }
+  // Gelen yağmanın özeti: henüz varmayanlar + son dönüşte depoda ne olacak
+  function backSum(v) {
+    const B = v && v.back; if (!B) return null; const L = B.L.filter((x) => x[0] > now()), res = [1, 2, 3, 4].map((i) => L.reduce((a, x) => a + x[i], 0)), last = L.reduce((a, x) => Math.max(a, x[0]), 0);
+    let dep = null; const s = v.stock;
+    if (s && last && s.res) { const sa = v.stockAt || now(), cap = [s.wh, s.wh, s.wh, s.gr], h = Math.max(0, last - sa) / (60 * MIN), G = B.L.filter((x) => x[0] > sa); dep = s.res.map((r, i) => Math.floor(Math.min(cap[i] || Infinity, r + ((s.prod || [])[i] || 0) * h + G.reduce((a, x) => a + x[i + 1], 0)))); }
+    return { n: L.length, res, sum: res.reduce((a, b) => a + b, 0), last, dep, t: B.t, more: B.more };
+  }
+  function stripRows() {
+    const did = DB.activeDid, v = DB.villages[did]; if (!v) return []; const R = [], go = (u) => () => { userAt = now(); sessionStorage.setItem("betty7user", String(userAt)); /* sayfayı kullanıcı açtı: Betty hemen başka yere gitmesin */ location.href = u; }, day = (t) => (new Date(t).getDate() === new Date().getDate() ? "" : two(new Date(t).getDate()) + "." + two(new Date(t).getMonth() + 1) + " ") + clock(t);
+    const A = Object.keys(DB.run.attacks || {}).length; if (A && cfg().atkOn) R.push(["🚨", "Saldırı geliyor!", "", go("/build.php?gid=16&tt=1&filter=1&subfilters=1"), "#dc2626"]);
+    const P0 = (v.stock || {}).prod; if (P0) R.push(["⏱️", "Saatlik üretim: " + fmtN(P0.reduce((a, b) => a + b, 0)), "🪵" + fmtN(P0[0]) + " 🧱" + fmtN(P0[1]) + " ⚙️" + fmtN(P0[2]) + " 🌾" + fmtN(P0[3]), go("/dorf1.php")]);
+    const B = backSum(v);
+    R.push(["💰", stripMsg ? "Gelen yağma: " + stripMsg : !B ? "Gelen yağma: bas, sayayım" : B.n ? "Gelen yağma: " + fmtN(B.sum) + " · " + B.n + (B.more ? "+" : "") + " sefer" : "Yolda dönen yağma yok", stripMsg || !B ? "" : B.n ? "🪵" + fmtN(B.res[0]) + " 🧱" + fmtN(B.res[1]) + " ⚙️" + fmtN(B.res[2]) + " 🌾" + fmtN(B.res[3]) + (B.dep ? "\n" + clock(B.last) + "'de depo: 🪵" + fmtN(B.dep[0]) + " 🧱" + fmtN(B.dep[1]) + " ⚙️" + fmtN(B.dep[2]) + " 🌾" + fmtN(B.dep[3]) : "") + "\n" + clock(B.t) + "'de sayıldı, yenilemek için bas" : "Yeniden saymak için bas", () => backRead()]);
+    for (const [g, ic, nm] of [[20, "🐎", "Ahır"], [19, "⚔️", "Kışla"]]) {
+      if (!rawLv(v, g)) continue; const q = (v.qEnd || {})[g] || 0, nmU = (u) => uName(u).split(" ")[0], own = v.own ? [1, 2, 3, 4, 5, 6].filter((u) => UNITS[u] && UNITS[u].b === g && v.own.n[u - 1] > 0).sort((a, b) => v.own.n[b - 1] - v.own.n[a - 1]).map((u) => fmtN(v.own.n[u - 1]) + " " + nmU(u)) : [];
+      const W = {}; for (const x of (v.qList || {})[g] || []) if (x[0] > now()) W[x[1]] = (W[x[1]] || 0) + x[2]; const w = Object.keys(W).map((u) => fmtN(W[u]) + " " + nmU(+u));
+      R.push([ic, nm + ": " + (own.join(", ") || (v.own ? "asker yok" : "")), q > now() ? "Sırada " + (w.length ? w.join(", ") + " · " : "") + dur(q - now()) + " (" + day(q) + ")" : "Sıra boş", go("/build.php?gid=" + g)]);
+    }
+    const Q = (v.queue || []).filter((x) => x.ends && x.ends > now()); R.push(["🔨", Q.length ? Q.map((x) => bname(qGid(x.name)) + " " + (x.lv || "") + " → " + day(x.ends)).join("\n") : "İnşaat yok", "", go("/dorf2.php")]);
+    const s = v.stock; if (s && s.prod && s.res) { const e = ((now() - (v.stockAt || now())) / (60 * MIN)), cap = [s.wh, s.wh, s.wh, s.gr], T = s.res.map((r, i) => (s.prod[i] > 0 ? Math.max(0, (cap[i] - r - s.prod[i] * e) / s.prod[i]) : Infinity)), k = T.indexOf(Math.min(...T)); if (isFinite(T[k])) R.push(["📦", T[k] ? ["Odun", "Tuğla", "Demir", "Tahıl"][k] + " dolar: " + dur(T[k] * 60 * MIN) : ["Odun", "Tuğla", "Demir", "Tahıl"][k] + " deposu dolu!", "Pazar için bas", go("/build.php?gid=17&t=5")]); }
+    try { const l = cpLeft(); if (l != null) R.push(["🏠", l > 0 ? "Yeni köy hakkı: " + day(now() + l) : "Yeni köy hakkı hazır", "", () => { ui.open = true; openedAt = Date.now(); ui.back = "home"; ui.view = "home"; render(); }]); } catch (e) { /* bilinmiyor */ }
+    return R;
+  }
+  function stripPlace() { const h = VV ? VV.height : innerHeight; strip.style.transform = "scale(" + scale() + ")"; strip.style.left = Math.round(VV ? VV.offsetLeft : 0) + "px"; strip.style.top = Math.round((VV ? VV.offsetTop : 0) + h * 0.42) + "px"; }
+  function renderStrip() {
+    try {
+      const on = cfg().stripOn !== false; strip.style.display = on && !ui.open ? "block" : "none"; if (!on || ui.open) return;
+      const op = (DB.ui || {}).strip !== 0; stripPlace(); strip.textContent = "";
+      const box = el("div", "background:#0b1220ee;color:#e2e8f0;border:1px solid #1e3a5f;border-left:none;border-radius:0 14px 14px 0;box-shadow:0 3px 10px #0008;overflow:hidden;max-width:250px");
+      box.appendChild(tap(el("div", "padding:9px 12px;font-weight:800;font-size:12px;color:#7dd3fc", op ? "✕ KISA YOLLAR" : "☰"), () => { mutate((d) => { d.ui.strip = op ? 0 : 1; }); renderStrip(); if (!op) stripFresh(true); }));
+      if (op) for (const [ic, a, b, fn, bg] of stripRows()) { const r = tap(el("div", "display:flex;gap:8px;padding:8px 12px;border-top:1px solid #1e3a5f;font-size:12.5px;" + (bg ? "background:" + bg + ";color:#ffffff" : "")), fn), t = el("div", "min-width:0"); r.appendChild(el("div", "flex:none", ic)); t.appendChild(el("div", "font-weight:700;white-space:pre-line", a)); if (b) t.appendChild(el("div", "font-size:11px;color:#94a3b8;white-space:pre-line;margin-top:2px", b)); r.appendChild(t); box.appendChild(r); }
+      strip.appendChild(box);
+    } catch (e) { strip.style.display = "none"; }
+  }
+  setInterval(() => { if (!document.hidden) { renderStrip(); stripFresh(); } }, 15000);
+  setTimeout(() => { try { const g = pageKind() === "build" ? +(buildPageInfo() || {}).gid : 0; if ((g === 19 || g === 20) && $("#build")) { queueList(DB.activeDid, g); renderStrip(); } } catch (e) { /* yok */ } stripFresh(); }, 2500);
 
   function place() {
     const s = scale();
@@ -6000,7 +6091,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     panel.style.left = Math.round(ox + 6 * baseScale()) + "px";
     panel.style.top = Math.round(oy + 10 * baseScale()) + "px";
     panel.style.width = Math.floor(vw / s - 12 * baseScale() / s) + "px";
-    panel.style.maxHeight = Math.floor((vh - 20 * baseScale()) / s) + "px";
+    panel.style.maxHeight = Math.floor((vh - 20 * baseScale()) / s) + "px"; stripPlace();
   }
   function renderBubble() {
     const st = status();
@@ -6010,7 +6101,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     bub.style.background = atk ? "#dc2626" : err ? "#7f1d1d" : col[0];
     bub.style.border = "3px solid " + (atk ? "#fde047" : err ? "#f87171" : col[1]);
     bub.textContent = atk ? "!" : "B";
-    place();
+    place(); renderStrip();
   }
 
   // sürüklenebilir balon
@@ -6061,7 +6152,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     DB = load();
     try { THEME_DARK = isDarkNow(); } catch (e) { THEME_DARK = true; }
     panel.style.background = THEME_DARK ? "#0b1220" : "#fbf7ef"; panel.style.color = THEME_DARK ? "#e2e8f0" : "#3b2a1a"; panel.style.borderColor = THEME_DARK ? "#1e3a5f" : "#c9b79a";
-    panel.style.display = ui.open ? "flex" : "none";
+    panel.style.display = ui.open ? "flex" : "none"; if (ui.open) strip.style.display = "none";
     if (!ui.open) { uiSave(); renderBubble(); return; }
     panel.textContent = "";
     // başlık
@@ -6755,6 +6846,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     }
     const thName = { oto: "Otomatik (güneşe göre)", acik: "Açık", koyu: "Koyu" }[c.theme || "oto"];
     b.appendChild(acc("s_ekran", "🖥️", "Ekran", "Tema: " + thName + " · Genişlik: " + (c.vpW == null ? "otomatik" : +c.vpW ? c.vpW : "kapalı"), (box) => {
+      box.appendChild(row("Kısa yollar", c.stripOn !== false ? "açık" : "kapalı", c.stripOn !== false ? "#0e7490" : "#334155", () => setVal2("stripOn", c.stripOn === false), "Oyun ekranının solundaki ☰ listesi"));
       box.appendChild(el("div", "font-size:13px;font-weight:600;margin:6px 0 4px", "Renk teması"));
       box.appendChild(el("div", "font-size:11.5px;color:#94a3b8;margin-bottom:8px", "Otomatik: güneş batınca koyu, doğunca açık. Şehir: " + (c.city || defaultCity())));
       const g0 = el("div", "display:grid;grid-template-columns:repeat(3,1fr);gap:6px");
