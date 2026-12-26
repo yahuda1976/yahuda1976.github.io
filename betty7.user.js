@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.44.5
+// @version      7.44.6
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.44.5";
+  const VER = "7.44.6";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -2761,11 +2761,23 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const fail = (why, w) => { vset(j.did, (o) => { o.settleNext = now() + (w || 15 * MIN); o.settleNote = why; }); setJob(null); };
     if (j.c > 8) { fail("İş uzadı"); log("warn", "🏘️ Yerleşimci işi uzadı (adım " + j.step + ", sayfa " + location.pathname + "): " + ctext($("#build button, #build .error, #build h1") || document.createElement("i")).slice(0, 60) + ". 15 dakika sonra yine denenecek"); goHome(); return; }
     if (DB.activeDid !== j.did && j.did !== "tek") { await sleep(rnd(1200, 2500)); nav("/dorf1.php?newdid=" + j.did); return; }
+    // 7.44.6: gerçek oyunda son sayfada tek düğme var: "Göç et" (Settle)
+    const goBt = pageKind() === "build" && (j.step === "form" || j.step === "verify") ? $$("#build button, #build input[type=submit]").filter((x) => !(panel && panel.contains(x)) && !costsGold(x) && !/gold|purple|video|back|cancel/i.test(x.className)).find((x) => /göç et|göç|yerleş|settle|found|siedeln|gründen|köy kur/i.test(ctext(x) + " " + (x.value || ""))) : null;
     if (j.step === "verify") {
+      if (goBt && now() - j.t < 9000) return;
+      if (goBt) { const err = ctext($("#build .error, .errorMessage, .error, .alert") || document.createElement("i")).slice(0, 100); fail("Göç et düğmesi işlemedi" + (err ? ": " + err : ""), 5 * MIN); log("warn", "🏘️ Göç et düğmesine basıldı ama yerleşimciler çıkmadı" + (err ? ": " + err : "") + ". 5 dakika sonra yine denenecek"); goHome(); return; }
       if ($("#confirmSendTroops, button.rallyPointConfirm") && now() - j.t < 9000) return;
       if ($("#troopSendForm")) { const err = clean(($("#build .error, .errorMessage, .error") || {}).textContent || "").trim().slice(0, 100); fail("Oyun kabul etmedi" + (err ? ": " + err : ""), 20 * MIN); log("warn", "🏘️ Yerleşimci gönderilemedi" + (err ? ": " + err : "")); return; }
       vset(j.did, (o) => { o.settleNote = "Yerleşimciler yolda → (" + j.x + "|" + j.y + ")"; o.settleSent = { x: j.x, y: j.y, t: now() }; o.settleTo = null; });
       setJob(null); log("ok", "🏘️ " + (DB.villages[j.did].name || j.did) + ": 3 yerleşimci (" + j.x + "|" + j.y + ") için yola çıktı!"); try { if (window.Notification && Notification.permission === "granted") new Notification("Betty: yerleşimciler yola çıktı!", { body: "Yeni köyün yeri (" + j.x + "|" + j.y + ")", tag: "betty-settle" }); } catch (e) { /* yok */ } return;
+    }
+    if (goBt) {
+      const C = (clean($("#build").textContent || "").match(/-?\d+\s*\|\s*-?\d+/g) || []).filter((q) => { const [x, y] = q.split("|").map(Number); return !Object.values(DB.villages).some((v) => v.x === x && v.y === y); }); // sayfada (kendi köylerimiz dışında) koordinat yazıyorsa bizimki olmalı
+      if (C.length && !C.some((q) => { const [x, y] = q.split("|").map(Number); return x === j.x && y === j.y; })) { fail("Sayfa başka bir yeri gösteriyor, gönderilmedi"); log("warn", "🏘️ Göç sayfası başka bir yeri gösteriyor (" + C[0] + "), gönderilmedi"); goHome(); return; }
+      if (goBt.disabled || /disabled/.test(goBt.className)) { const w = ctext($("#build .error, .errorMessage, .error, .alert") || document.createElement("i")).slice(0, 100); fail("Göç et düğmesi kapalı" + (w ? ": " + w : ""), 5 * MIN); log("warn", "🏘️ Göç et düğmesi kapalı" + (w ? ": " + w : " (kaynak ya da kültür puanı eksik olabilir)") + ". 5 dakika sonra yine denenecek"); goHome(); return; }
+      await sleep(rnd(900, 1800));
+      mutate((d) => { Object.assign(d.run.job, { step: "verify", t: now() }); });
+      actMark(); goBt.click(); return;
     }
     const confirmBt = $("#confirmSendTroops, #troopSendForm button.rallyPointConfirm, button.rallyPointConfirm");
     if (confirmBt) {
@@ -6480,7 +6492,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // 7.26: zaten bizim planın doğru aşamasında olan köyler "Baştan sona"ya geçer; başka plan seçili köye dokunulmaz
   if (!DB.run.mig7260) { const L = []; for (const did in DB.villages) { const v = DB.villages[did]; if (v.x != null && ["baskent", "besle", "yenikoy", "kultur"].indexOf(v.plan) >= 0 && stageOf(v) === v.plan) L.push(did); } mutate((d) => { for (const k of L) d.villages[k].plan = "oto"; d.run.mig7260 = 1; }); if (L.length) log("info", "🏁 " + L.map((k) => DB.villages[k].name || k).join(", ") + ": plan \"Baştan sona\" oldu, yapılan iş aynı"); }
   if (!DB.run.mig7411) { for (const k in OAS.list) { const o = OAS.list[k]; if (Object.values(o.nNext || {}).some((x) => x >= 8)) o.fx = 1; } saveOas(); BOOK.roll = null; BOOK.tm = {}; BOOK.rb = {}; saveBook(); mutate((d) => { d.run.mig7411 = 1; d.run.bookNext = 0; }); }
-  if (!DB.run.mig7445) mutate((d) => { d.run.mig7445 = 1; for (const k in d.villages) if (d.villages[k].settleTo) d.villages[k].settleNext = 0; });
+  if (!DB.run.mig7446) mutate((d) => { d.run.mig7446 = 1; for (const k in d.villages) if (d.villages[k].settleTo) d.villages[k].settleNext = 0; });
   if (!DB.run.mig7440) mutate((d) => { d.run.mig7440 = 1; d.cfg.tsOn = true; for (const k in d.villages) d.villages[k].buildNext = 0; });
   if (!DB.run.mig7430) { // eski toplamlar yanlış okumalı: yedeği alınır, sayım baştan başlar. Yedek alınamazsa hiçbir şey silinmez
     let ok = 0; try { localStorage.setItem("betty7old:" + HOST, JSON.stringify({ at: now(), rst: RST, book: BOOK })); ok = 1; } catch (e) { /* yer yok */ }
