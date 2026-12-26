@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.45.7
+// @version      7.45.8
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.45.7";
+  const VER = "7.45.8";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1905,7 +1905,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // Bir dahaki sefere kaç asker: dolu döndüyse O RAPORDAKİ askerin 2 katı (yolda daha kalabalık bir sefer olabilir), değilse gelene yetecek kadar
   function nextN(r, u, n, old) {
     const p = Math.max(1, (ustat(u) || {}).p || 50), cap = r.cap || n * p; if (!cap) return cfg().orEmpty;
-    if (r.total >= cap * 0.95) { const q = Math.max(1, Math.round(cap / p)); return q < 32 ? q * 2 : Math.ceil(q * 1.5); } // büyük orduda ikiye katlamak yerine bir buçuk kat
+    if (r.total >= cap * 0.95) { const q = Math.max(1, Math.round(cap / p)); return q * 2; } // KULLANICININ KURALI: dolu dönen köye bir dahaki sefere HER ZAMAN 2 katı (3, 6, 12, 24, 48...). Fazla gelirse bekçi (wasteCheck) azaltır
     return Math.ceil((Math.max(r.total, old > r.total && old < r.total * 3 ? (old + r.total) / 2 : 0) * 1.15) / p);
   }
   // 7.43: SAATLİK KAZANÇ. Köy iki sefer arasında ne kadar biriktiriyor? L.rt: saatte kaynak, L.hit: son varış, L.hit.m: içeride mal kaldı (dolu dönüldü)
