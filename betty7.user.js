@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.48.9
+// @version      7.49.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.48.9";
+  const VER = "7.49.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -835,6 +835,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const hmRush = (v) => { try { return !!v && (!!v.capital || isHubV(v)) && /^ts20\./.test(HOST) && rawLv(v, 37) >= 1 && lvOf(villageState(v), 37) < HMGOAL; } catch (e) { return false; } };
   // 7.48.9 (kullanıcı 26.12): hedef 15: 10'da %50, 15'te %25 tahıl vahası (toplam %75). Bedel depoya sığmıyorsa önce Hammadde Deposu. Bu sürede başkentte yarım saatte bir en çok 3 atlı basılır
   const HMGOAL = 15, hmDrip = (v) => now() >= (v.hmDripAt || 0);
+  // 7.49.0: 10'a kadar öbür köyler depoda sadece %3 bırakır, gerisi başkente ("köyde kalsın" ayarı yüzünden mal yeni köye gidiyordu)
+  const hmFirst = () => { const T = DB.villages[cfg().hubDid]; return T && hmRush(T) && lvOf(villageState(T), 37) < 10 ? T : null; };
   const WHCAP = [800, 1200, 1700, 2300, 3100, 4000, 5000, 6300, 7800, 9600, 11800, 14400, 17600, 21400, 25900, 31300, 37900, 45700, 55100, 66400, 80000];
   const hmTarget = (v) => {
     const S0 = villageState(v), t = needFor(S0, 37, HMGOAL, !!v.capital, 0); if (!t) return null; const c = costOf(37, t.to), m = Math.max(c[0], c[1], c[2]);
@@ -2971,7 +2973,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   function shipPlan(v, did) {
     const c = cfg(); const T = DB.villages[arguments[2] || shipTarget(v, did)];
     if (!T || !v.stock) return null;
-    const s = v.stock, keep = Math.max(0, Math.min(95, DB.run.prep && DB.run.prep.st !== "ok" && DB.villages[DB.run.prep.did] === T && did !== c.hubDid ? Math.min(10, c.shipKeep) : did !== c.hubDid && youngV(T) ? Math.min(15, c.shipKeep) : c.shipKeep)) / 100;
+    const s = v.stock, keep = Math.max(0, Math.min(95, hmFirst() === T && v !== T ? 3 : DB.run.prep && DB.run.prep.st !== "ok" && DB.villages[DB.run.prep.did] === T && did !== c.hubDid ? Math.min(10, c.shipKeep) : did !== c.hubDid && youngV(T) ? Math.min(15, c.shipKeep) : c.shipKeep)) / 100;
     const cap = [s.wh, s.wh, s.wh, s.gr];
     const cr = celCan(v) && (v.celNext || 0) < now() + 2 * 60 * MIN && (v.celEnds || 0) < now() + 2 * 60 * MIN ? CELC[celOf(v)] : null; // sıradaki kutlamanın kaynağı yollanmaz
     let send = s.res.map((r, i) => Math.max(0, Math.floor(r - Math.max(keep * cap[i], cr ? cr[i] : 0))));
@@ -4637,7 +4639,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
   function shipTarget(v, did) {
     if (v.shipOff || prepBusy(v) || (!v.shipTo && youngV(v))) return null; // büyüyen yeni köy kaynağını kendine harcar
-    if (hmRush(v)) return null; { const R = cfg().hubDid; if (R && R !== did && hmRush(DB.villages[R]) && lvOf(villageState(DB.villages[R]), 37) < 10 && shipPlan(v, did, R)) return R; } // 7.48.7: vaha için Kahraman Kışlası bitene kadar bütün köyler başkente
+    if (hmRush(v)) return null; { const R = cfg().hubDid; if (hmFirst() && R !== did) return shipPlan(v, did, R) ? R : null; } // 7.48.7: vaha için Kahraman Kışlası bitene kadar bütün köyler başkente
     if (v.shipTo && v.shipTo !== cfg().hubDid) return v.shipTo;
     { const P = DB.run.prep; if (P && P.st !== "ok" && P.did !== did && DB.villages[P.did] && shipPlan(v, did, P.did)) return P.did; } // 7.35: hazırlık sürerken önce o köye
     { const Y = Object.keys(DB.villages).filter((d) => d !== did && youngV(DB.villages[d])).sort((a, b) => +b - +a).find((d) => shipPlan(v, did, d)); if (Y) return Y; } // 7.36: malı olan her köy önce büyüyen yeni köyü doyurur, artan başkente gider
