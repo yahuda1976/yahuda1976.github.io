@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.45.1
+// @version      7.45.2
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.45.1";
+  const VER = "7.45.2";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -963,7 +963,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   async function heyBag() {
     try { const q = await fetch("/api/v1/hero/v2/screen/inventory", { credentials: "same-origin" }); if (!q.ok) return null; const J = await q.json(); if (!Array.isArray(J.itemsInventory)) return null; const b = [0, 0, 0, 0]; for (const o of J.itemsInventory) if (o.typeId >= 145 && o.typeId <= 148) b[o.typeId - 145] += +o.amount || 0; return b; } catch (e) { return null; }
   }
-  function bagKeep(v) { try { if (!cfg().prepOn || !cfg().settleOn || (v && prepOf(v)) || DB.run.prepOff === prepVils().length) return null; const l = cpLeft(); if (l == null || l > 40 * 60 * MIN) return null; if (Object.values(DB.villages).some((q) => settlersHome(q) >= 3)) return null; const c = uCost(10); return c ? c.map((x) => x * 3) : null; } catch (e) { return null; } }
+  function bagKeep(v) { try { if (!cfg().prepOn || !cfg().settleOn || (v && prepOf(v)) || DB.run.prepOff === prepVils().length) return null; const l = cpLeft(); if (l == null ? !(((DB.run.cpb || {}).p || 0) >= 40) : l > 40 * 60 * MIN) return null; /* kalan süre daha bilinmiyorsa (telefon değişince) bara bakılır */ if (Object.values(DB.villages).some((q) => settlersHome(q) >= 3)) return null; const c = uCost(10); return c ? c.map((x) => x * 3) : null; } catch (e) { return null; } }
   async function heyFill(scope, gid, to) {
     if (!cfg().invOn || (DB.run.invEmptyUntil || 0) > now()) return false;
     const fu = $(".resource.transfer.fillUp, [class*='fillUp']", scope || document); if (!fu) return false;
@@ -1632,7 +1632,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       list[k] = Object.assign({}, old, o, { seen: now() }); if (!hasBeast(o) && /^hayvan/.test(old.note || "")) { list[k].pause = 0; list[k].note = ""; }
     }
     for (const k in OAS.list) if (OAS.list[k].kind === "inact" && !list[k]) list[k] = OAS.list[k];
-    OAS = { list, at: now(), defs: OAS.defs, guard: OAS.guard, scout: OAS.scout }; saveOas();
+    OAS = { list, at: now(), defs: OAS.defs, guard: OAS.guard, scout: OAS.scout, chk: OAS.chk }; saveOas(); /* 7.45.2: saatlik yağma kontrolünün sayacı taramada silinmesin */
     vsetAll((o) => { o.raidNext = 0; }); // yeni vahalar bulundu: beklemeden yağmaya bak
     const free = Object.values(list).filter((o) => o.free).length;
     log("ok", "🗺️ Vaha taraması bitti: " + Object.keys(list).length + " vaha (" + free + " boşta), yarıçap " + R);
@@ -2188,7 +2188,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     }
     // 7.43: kılıçlı boşta kalıyorsa 30 kareye kadar oyuncu köyüne o da gider (yavaş ama evde yatmasından iyi)
     if (!only) for (const o of T.slice().sort((a, b) => a.d - b.d)) {
-      const u = best(true); if (!u || H[u] < 20) break; if (done[o.k] || out.length >= 400 || o.kind !== "inact" || o.d > 30 || (taken && taken[o.k]) || hard.includes(o)) continue;
+      const u = best(true); if (!u) break; if (done[o.k] || out.length >= 400 || o.kind !== "inact" || o.d > 30 || (taken && taken[o.k]) || hard.includes(o)) continue;
       const n = Math.min(H[u], c.orMaxSend, Math.max(2, Math.ceil(sendN(o, did) * ((ustat(best(false) || 4) || {}).p || 75) / ((ustat(u) || {}).p || 45)))); H[u] -= n; done[o.k] = 1; if (taken) taken[o.k] = 1;
       const units = {}; for (let i = 1; i <= 10; i++) units["t" + i] = i === u ? n : 0; out.push({ k: o.k, x: o.x, y: o.y, u, n, units, pl: true });
     }
