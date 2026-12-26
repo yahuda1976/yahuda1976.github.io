@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.53.0
+// @version      7.54.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.53.0";
+  const VER = "7.54.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -6041,6 +6041,25 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       if (rawLv(v, 16) && now() - ((v.back || {}).t || 0) > 10 * MIN) await backRead();
     } finally { stripBusy = 0; }
   }
+  // Dolan çubuklar: her kaynak bir satır; yeşil dolu kısım depo yüzdesi, sağda saatlik üretim. Doldukça sarı, taşmaya yakın kırmızı
+  let bars = null;
+  function barsMake() {
+    const w = tap(el("div", "flex:1 0 auto;display:flex;flex-direction:column;justify-content:center;gap:3px;padding:5px 12px;border-top:1px solid #1e3a5f"), () => { userAt = now(); sessionStorage.setItem("betty7user", String(userAt)); location.href = "/dorf1.php"; }); bars = [];
+    for (const ic of ["🪵", "🧱", "⚙️", "🌾"]) {
+      const r = el("div", "display:flex;align-items:center;gap:8px;height:21px;font-size:13px;font-weight:700"), t = document.createElement("div"), f = document.createElement("div"), x = document.createElement("div"), p = el("div", "flex:none;width:58px;text-align:right;color:#86efac");
+      t.style.cssText = "position:relative;flex:1;height:100%;border-radius:6px;overflow:hidden;background:rgba(148,163,184,.25)"; f.style.cssText = "position:absolute;left:0;top:0;bottom:0"; x.style.cssText = "position:absolute;left:8px;right:4px;top:0;line-height:21px;white-space:nowrap";
+      t.appendChild(f); t.appendChild(x); r.appendChild(el("div", "flex:none;width:18px;text-align:center", ic)); r.appendChild(t); r.appendChild(p); w.appendChild(r); bars.push({ f, x, p });
+    }
+    barsTick(); return w;
+  }
+  function barsTick() {
+    const v = DB.villages[DB.activeDid], S = v && v.stock; if (!bars || !S || !S.res) return;
+    bars.forEach((b, i) => {
+      const pr = (S.prod || [])[i] || 0, cap = (i < 3 ? S.wh : S.gr) || 0, cur = Math.max(0, Math.min(cap || Infinity, S.res[i] + pr * (now() - (v.stockAt || now())) / (60 * MIN))), pc = cap ? Math.min(100, 100 * cur / cap) : 0, ms = pr > 0 ? (cap - cur) / pr * 60 * MIN : pr < 0 ? cur / -pr * 60 * MIN : null;
+      b.f.style.width = pc.toFixed(1) + "%"; b.f.style.background = pc >= 95 || pr < 0 ? "#dc2626" : pc >= 80 ? "#d97706" : "#16a34a";
+      const tx = "%" + Math.floor(pc) + "  " + (pr > 0 && cur >= cap ? "DOLU" : ms == null ? "" : (pr < 0 ? "biter " : "") + hms(ms)); if (b.x.textContent !== tx) b.x.textContent = tx; const q = (pr > 0 ? "+" : "") + fmtN(pr); if (b.p.textContent !== q) b.p.textContent = q;
+    });
+  }
   // Gelen yağmanın özeti: henüz varmayanlar + son dönüşte depoda ne olacak
   function backSum(v) {
     const B = v && v.back; if (!B) return null; const L = B.L.filter((x) => x[0] > now()), res = [1, 2, 3, 4].map((i) => L.reduce((a, x) => a + x[i], 0)), last = L.reduce((a, x) => Math.max(a, x[0]), 0);
@@ -6051,7 +6070,6 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   function stripRows() {
     const did = DB.activeDid, v = DB.villages[did]; if (!v) return []; const R = [], go = (u) => () => { userAt = now(); sessionStorage.setItem("betty7user", String(userAt)); /* sayfayı kullanıcı açtı: Betty hemen başka yere gitmesin */ location.href = u; }, day = (t) => (new Date(t).getDate() === new Date().getDate() ? "" : two(new Date(t).getDate()) + "." + two(new Date(t).getMonth() + 1) + " ") + clock(t);
     const A = Object.keys(DB.run.attacks || {}).length; if (A && cfg().atkOn) R.push(["🚨", "Saldırı geliyor!", "", go("/build.php?gid=16&tt=1&filter=1&subfilters=1"), "#dc2626"]);
-    const P0 = (v.stock || {}).prod; if (P0) R.push(["⏱️", "Saatlik üretim: " + fmtN(P0.reduce((a, b) => a + b, 0)), "🪵" + fmtN(P0[0]) + " 🧱" + fmtN(P0[1]) + " ⚙️" + fmtN(P0[2]) + " 🌾" + fmtN(P0[3]), go("/dorf1.php")]);
     const B = backSum(v);
     R.push(["💰", stripMsg ? "Gelen yağma: " + stripMsg : !B ? "Gelen yağma: bas, sayayım" : B.n ? "Gelen yağma: " + fmtN(B.sum) + " · " + B.n + (B.more ? "+" : "") + " sefer" : "Yolda dönen yağma yok", stripMsg || !B ? "" : B.n ? "🪵" + fmtN(B.res[0]) + " 🧱" + fmtN(B.res[1]) + " ⚙️" + fmtN(B.res[2]) + " 🌾" + fmtN(B.res[3]) + (B.dep ? "\n" + clock(B.last) + "'de depo: 🪵" + fmtN(B.dep[0]) + " 🧱" + fmtN(B.dep[1]) + " ⚙️" + fmtN(B.dep[2]) + " 🌾" + fmtN(B.dep[3]) : "") + "\n" + clock(B.t) + "'de sayıldı, yenilemek için bas" : "Yeniden saymak için bas", () => backRead()]);
     { const D = (BOOK.d || {})[dkey(now())]; if (D && D.l > 0) R.push(["📊", "Bugünkü yağma: " + fmtN(D.l), fmtN(D.n) + " sefer · sefer başına " + Math.round(D.l / Math.max(1, D.n)), () => { ui.open = true; openedAt = Date.now(); ui.back = "home"; ui.view = "home"; render(); }]); }
@@ -6061,19 +6079,20 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       R.push([ic, nm + ": " + (own.join(", ") || (v.own ? "asker yok" : "")), q > now() ? "Sırada " + (w.length ? w.join(", ") + " · " : "") + dur(q - now()) + " (" + day(q) + ")" : "Sıra boş", go("/build.php?gid=" + g)]);
     }
     const Q = (v.queue || []).filter((x) => x.ends && x.ends > now()); R.push(["🔨", Q.length ? Q.map((x) => bname(qGid(x.name)) + " " + (x.lv || "") + " → " + day(x.ends)).join("\n") : "İnşaat yok", "", go("/dorf2.php")]);
-    const s = v.stock; if (s && s.prod && s.res) { const e = ((now() - (v.stockAt || now())) / (60 * MIN)), cap = [s.wh, s.wh, s.wh, s.gr], T = s.res.map((r, i) => (s.prod[i] > 0 ? Math.max(0, (cap[i] - r - s.prod[i] * e) / s.prod[i]) : Infinity)), k = T.indexOf(Math.min(...T)); if (isFinite(T[k])) R.push(["📦", T[k] ? ["Odun", "Tuğla", "Demir", "Tahıl"][k] + " dolar: " + dur(T[k] * 60 * MIN) : ["Odun", "Tuğla", "Demir", "Tahıl"][k] + " deposu dolu!", "Pazar için bas", go("/build.php?gid=17&t=5")]); }
     try { const l = cpLeft(); if (l != null) R.push(["🏠", l > 0 ? "Yeni köy hakkı: " + day(now() + l) : "Yeni köy hakkı hazır", "", () => { ui.open = true; openedAt = Date.now(); ui.back = "home"; ui.view = "home"; render(); }]); } catch (e) { /* bilinmiyor */ }
     return R;
   }
   // 7.51.1 (kullanıcı 26.12): kayan pencere. Başlıktan sürüklenir, dört köşesinden büyür/küçülür; her sayfa türü kendi yerini ve boyunu hatırlar.
-  // Tarla ve köy ekranında alttaki boşluğu boydan boya kaplar; bina, harita gibi sayfalarda oyunu örtmesin diye ☰ olarak kapalı başlar
-  let stripTmp = 0, sdr = null, sbox = null, sbody = null;
-  const stripWide = () => { const k = pageKind(); return k === "fields" || k === "village"; }, stripOpen = () => (stripWide() ? (DB.ui || {}).strip !== 0 : !!stripTmp);
-  const swGet = () => Object.assign(stripWide() ? { x: 0, y: 0.42, w: 1, h: 0.58 } : { x: 0, y: 0.5, w: 0.75, h: 0.5 }, ((DB.ui || {}).sw || {})[pageKind()]);
+  // 7.53.1 (kullanıcı 26.12): sayfa değişince küçülmez; açık/kapalı hali ve boyu bütün sayfalarda aynı kalır. Bina sayfasında altta kalan yer için sayfaya boşluk eklenir, kaydırınca görünür
+  let sdr = null, sbox = null, sbody = null;
+  const stripWide = () => { const k = pageKind(); return k === "fields" || k === "village"; }, stripOpen = () => (DB.ui || {}).strip !== 0;
+  const swGet = () => { const W = (DB.ui || {}).sw || {}; return Object.assign({ x: 0, y: 0.42, w: 1, h: 0.58 }, W[pageKind()] || W._); };
+  const swSet = (g) => mutate((d) => { d.ui.sw = d.ui.sw || {}; d.ui.sw[pageKind()] = d.ui.sw._ = g; });
   function stripPlace() {
     const g = (sdr && sdr.g) || swGet(), s = scale(), VW = VV ? VV.width : innerWidth, VH = VV ? VV.height : innerHeight;
     strip.style.transform = "scale(" + s + ")"; strip.style.left = Math.round((VV ? VV.offsetLeft : 0) + g.x * VW) + "px"; strip.style.top = Math.round((VV ? VV.offsetTop : 0) + Math.min(g.y, 0.94) * VH) + "px";
     if (sbox && sbody) { sbox.style.width = Math.floor(g.w * VW / s) + "px"; sbox.style.height = Math.floor(g.h * VH / s) + "px"; sbody.style.zoom = Math.max(0.65, Math.min(1.3, g.w * VW / s / 340)).toFixed(2); }
+    if (!stripWide() && document.body) { const pb = sbox && strip.style.display !== "none" && g.y + g.h > 0.9 ? Math.round(g.h * VH) + "px" : ""; if (document.body.style.paddingBottom !== pb) document.body.style.paddingBottom = pb; }
   }
   // h: "m" taşı; "nw","ne","sw","se" köşeden boyutla. Kıpırdamadan bırakılırsa fn çalışır
   function stripGrab(e, h, fn) {
@@ -6086,7 +6105,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       else { if (h[1] === "e") g.w = cl(o.w + dx, 0.3, 1 - o.x); else { g.x = cl(o.x + dx, 0, r - 0.3); g.w = r - g.x; } if (h[0] === "s") g.h = cl(o.h + dy, 0.12, 1 - o.y); else { g.y = cl(o.y + dy, 0, b - 0.12); g.h = b - g.y; } }
       sdr.g = g; stripPlace();
     });
-    e.addEventListener("pointerup", (ev) => { stop(ev); const d0 = sdr; sdr = null; if (!d0) return; if (d0.mv && d0.g) { const k = pageKind(), g = d0.g; g.w = Math.min(g.w, 1); g.h = Math.min(g.h, 1); if (stripOpen()) { g.x = Math.min(g.x, 1 - g.w); g.y = Math.min(g.y, 1 - g.h); } mutate((d) => { d.ui.sw = d.ui.sw || {}; d.ui.sw[k] = g; }); } else if (fn) fn(); renderStrip(); });
+    e.addEventListener("pointerup", (ev) => { stop(ev); const d0 = sdr; sdr = null; if (!d0) return; if (d0.mv && d0.g) { const g = d0.g; g.w = Math.min(g.w, 1); g.h = Math.min(g.h, 1); if (stripOpen()) { g.x = Math.min(g.x, 1 - g.w); g.y = Math.min(g.y, 1 - g.h); } swSet(g); } else if (fn) fn(); renderStrip(); });
     e.addEventListener("pointercancel", () => { sdr = null; renderStrip(); }); e.addEventListener("click", stop); return e;
   }
   function renderStrip() {
@@ -6094,14 +6113,15 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const on = cfg().stripOn !== false; strip.style.display = on && !ui.open ? "block" : "none"; if (!on || ui.open || sdr) return;
       const op = stripOpen(), y0 = sbody ? sbody.scrollTop : 0, flip = () => {
         // ☰ sağa/aşağı taşındıysa açılan pencere ekrandan taşmasın
-        if (!op) { const g = swGet(), k = pageKind(); if (g.x + g.w > 1 || g.y + g.h > 1) mutate((d) => { d.ui.sw = d.ui.sw || {}; g.x = Math.max(0, Math.min(g.x, 1 - g.w)); g.y = Math.max(0, Math.min(g.y, 1 - g.h)); d.ui.sw[k] = g; }); }
-        if (stripWide()) mutate((d) => { d.ui.strip = op ? 0 : 1; }); else stripTmp = op ? 0 : 1; renderStrip(); if (!op) stripFresh(true);
+        if (!op) { const g = swGet(); if (g.x + g.w > 1 || g.y + g.h > 1) { g.x = Math.max(0, Math.min(g.x, 1 - g.w)); g.y = Math.max(0, Math.min(g.y, 1 - g.h)); swSet(g); } }
+        mutate((d) => { d.ui.strip = op ? 0 : 1; }); renderStrip(); if (!op) stripFresh(true);
       };
       strip.textContent = ""; sbox = sbody = null;
       if (!op) { strip.appendChild(stripGrab(el("div", "background:#0b1220ee;color:#7dd3fc;border:1px solid #1e3a5f;border-radius:12px;box-shadow:0 3px 10px #0008;padding:9px 13px;font-weight:800;font-size:15px", "☰"), "m", flip)); stripPlace(); return; }
       sbox = el("div", "position:relative;box-sizing:border-box;display:flex;flex-direction:column;background:#0b1220ee;color:#e2e8f0;border:1px solid #1e3a5f;border-radius:14px;box-shadow:0 3px 10px #0008;overflow:hidden");
       const hd = el("div", "flex:none;display:flex;align-items:center;height:34px;padding:0 34px"); hd.appendChild(stripGrab(el("div", "flex:1;min-width:0;line-height:34px;text-align:center;font-weight:800;font-size:12px;color:#7dd3fc;white-space:nowrap;overflow:hidden", "KISA YOLLAR"), "m")); hd.appendChild(stripGrab(el("div", "flex:none;line-height:34px;padding:0 8px;font-weight:800;font-size:15px;color:#94a3b8", "✕"), "m", flip)); sbox.appendChild(hd);
       sbody = el("div", "flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column");
+      if (((DB.villages[DB.activeDid] || {}).stock || {}).res) sbody.appendChild(barsMake());
       for (const [ic, a, b, fn, bg] of stripRows()) { const r = tap(el("div", "flex:1 0 auto;display:flex;align-items:center;gap:10px;padding:5px 12px;border-top:1px solid #1e3a5f;font-size:13px;" + (bg ? "background:" + bg + ";color:#ffffff" : "")), fn), t = el("div", "min-width:0"); r.appendChild(el("div", "flex:none", ic)); t.appendChild(el("div", "font-weight:700;white-space:pre-line", a)); if (b) t.appendChild(el("div", "font-size:11.5px;color:#94a3b8;white-space:pre-line;margin-top:2px", b)); r.appendChild(t); sbody.appendChild(r); }
       sbox.appendChild(sbody);
       for (const h of ["nw", "ne", "sw", "se"]) { const T = h[0] === "n" ? "top" : "bottom", L = h[1] === "w" ? "left" : "right", c = el("div", "position:absolute;width:32px;height:32px;" + T + ":0;" + L + ":0"); c.appendChild(el("div", "position:absolute;width:11px;height:11px;" + T + ":5px;" + L + ":5px;border-" + T + ":3px solid #7dd3fc;border-" + L + ":3px solid #7dd3fc;border-" + T + "-" + L + "-radius:9px")); sbox.appendChild(stripGrab(c, h)); }
@@ -6118,7 +6138,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         const e = under[i], t = on && document.getElementById("l" + (i + 1)), box = t && (t.closest("a, .stockBarButton") || t), r = box && box.getBoundingClientRect(); if (!r || !(r.width > 0)) { e.style.display = "none"; continue; }
         const pr = S.prod[i] || 0, cap = i < 3 ? S.wh : S.gr, cur = Math.min(cap || Infinity, S.res[i] + pr * (now() - (v.stockAt || now())) / (60 * MIN)), ms = pr > 0 ? (cap - cur) / pr * 60 * MIN : pr < 0 ? cur / -pr * 60 * MIN : null, full = pr > 0 && cur >= cap;
         const [d1, d2, d3] = e.children, set = (d, x, c) => { if (d.textContent !== x) d.textContent = x; if (d.style.color !== c) d.style.color = c; };
-        set(d1, (pr > 0 ? "+" : "") + fmtN(pr), pr < 0 ? "rgb(252, 165, 165)" : "rgb(190, 242, 100)"); set(d2, ms == null ? "" : (full ? "DOLU" : (pr < 0 ? "biter " : "") + hms(ms) + (cap && pr >= 0 ? " %" + Math.floor(100 * cur / cap) : "")), full || pr < 0 || ms < 60 * MIN ? "rgb(252, 165, 165)" : "rgb(255, 255, 255)"); set(d3, B && B.res[i] ? "💰" + fmtN(B.res[i]) : "", "rgb(253, 224, 71)");
+        set(d1, (pr > 0 ? "+" : "") + fmtN(pr), pr < 0 ? "rgb(252, 165, 165)" : "rgb(190, 242, 100)"); set(d2, ms == null ? "" : (full ? "DOLU" : (pr < 0 ? "biter " : "") + hms(ms) + (cap && pr >= 0 && r.width > 9 * (parseFloat(e.style.fontSize) || 10) ? " %" + Math.floor(100 * cur / cap) : "")), full || pr < 0 || ms < 60 * MIN ? "rgb(252, 165, 165)" : "rgb(255, 255, 255)"); set(d3, B && B.res[i] ? "💰" + fmtN(B.res[i]) : "", "rgb(253, 224, 71)");
         e.style.fontSize = Math.max(8, Math.min(13, (parseFloat(getComputedStyle(t).fontSize) || 11) * 0.92)).toFixed(1) + "px"; e.style.left = Math.round(r.left + scrollX) + "px"; e.style.top = Math.round(r.bottom + scrollY) + "px"; e.style.minWidth = Math.round(r.width) + "px"; e.style.display = "block";
       }
     } catch (x) { for (const e of under) e.style.display = "none"; }
@@ -6152,7 +6172,9 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       }
     } catch (x) { for (const w of needEls) w.b7n.h.style.display = "none"; }
   }
-  setInterval(() => { if (!document.hidden) { underTick(); needTick(); } }, 1000);
+  // Sayfa yenilenince ekran genişliği birkaç yüz ms sonra oturuyor: ilk 8 sn sık sık yeniden ölçülür ki pencere küçücük kalmasın
+  { let n = 0; const t = setInterval(() => { if (++n > 65) clearInterval(t); if (!sdr) { stripPlace(); underTick(); } }, 120); }
+  setInterval(() => { if (!document.hidden) { underTick(); needTick(); barsTick(); if (!sdr) stripPlace(); } }, 1000);
   setInterval(() => { if (!document.hidden) { renderStrip(); stripFresh(); } }, 15000);
   setTimeout(() => { try { const g = pageKind() === "build" ? +(buildPageInfo() || {}).gid : 0; if ((g === 19 || g === 20) && $("#build")) { queueList(DB.activeDid, g); renderStrip(); } } catch (e) { /* yok */ } stripFresh(); }, 2500);
 
