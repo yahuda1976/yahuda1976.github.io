@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.39.2
+// @version      7.40.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.39.2";
+  const VER = "7.40.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -4310,7 +4310,41 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
 
   // ================================================================== 7.11: SALDIRI PLANLAYICI, YAĞMA RAPORU, HARİTA LİSTESİ, TOPLU TUR, TİCARET ROTALARI
   // --- Oyun saati: (oyun − bu cihaz) farkı, onay sayfasındaki varış saatinden ölçülür
-  const gOff = () => DB.run.gameOff || 0;
+  // 7.40: oyunun her sayfada yazdığı saniyeli saatten sürekli daraltılan aralık: fark kesin olarak [lo, hi] içindedir
+  const ckOk = () => { const k = DB.run.ck; return k && now() - k.at < 6 * 60 * MIN ? k : null; };
+  const gOff = () => { const k = ckOk(); return k ? Math.round((k.lo + k.hi) / 2) : DB.run.gameOff || 0; };
+  const ckWidth = () => { const k = ckOk(); return k ? k.hi - k.lo + (now() - k.at) / MIN * 12 : Infinity; };
+  function ckRead(doc) {
+    const e = $("#servertime, .stime, #stime, #serverTime", doc); let m = e && clean(e.textContent || "").match(/(\d{1,2}):(\d{2}):(\d{2})/);
+    if (!m) m = clean((doc.body || {}).textContent || "").match(/(\d{1,2}):(\d{2}):(\d{2})\s*\(UTC/);
+    return m && +m[1] < 24 ? (+m[1] * 60 + +m[2]) * 60 + +m[3] : null;
+  }
+  // t0: istek çıktı, t1: cevabın başı geldi. Oyun sayfayı ikisinin arasında yazdı
+  function ckAdd(doc, t0, t1) {
+    const sec = ckRead(doc); if (sec == null || !(t1 >= t0) || t1 - t0 > 5000) return false;
+    const g = new Date(t1); g.setHours(0, 0, 0, 0); let w = g.getTime() + sec * 1000; while (w - t1 > 43200000) w -= 86400000; while (t1 - w > 43200000) w += 86400000;
+    let lo = w - t1, hi = w + 1000 - t0, n = 1, rtt = t1 - t0; const k = ckOk();
+    if (k) {
+      const e = (now() - k.at) / MIN * 6, a = Math.max(lo, k.lo - e), b = Math.min(hi, k.hi + e);
+      if (a <= b) { lo = a; hi = b; n = (k.n || 1) + 1; rtt = Math.min(rtt, (k.rtt || rtt) + 5); }
+      else if (a - b < 200) { const c = (a + b) / 2; lo = c - 120; hi = c + 120; n = (k.n || 1) + 1; }
+    }
+    mutate((d) => { d.run.ck = { lo: Math.round(lo), hi: Math.round(hi), at: now(), n, rtt: Math.round(rtt) }; }); return true;
+  }
+  // Gönderimden hemen önce: isteği tam saniye dönerken yollayıp aralığı her seferinde yarıya indirir
+  async function ckSharp(until) {
+    for (let i = 0; i < 7 && now() < until - 3000; i++) {
+      const k = ckOk(); if (k && ckWidth() < 260) break;
+      if (k) { const off = gOff(), h = (k.rtt || 200) / 2, t = now() + 60; await sleep(60 + (1000 - (((t + h + off) % 1000) + 1000) % 1000)); }
+      const t0 = now(), ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 6000);
+      try { const r = await fetch("/dorf1.php", { credentials: "same-origin", cache: "no-store", signal: ctl.signal }), t1 = now(); ckAdd(new DOMParser().parseFromString(await r.text(), "text/html"), t0, t1); } catch (e) { /* sonraki */ } finally { clearTimeout(tm); }
+    }
+    return ckWidth();
+  }
+  // Saniyenin ortasına nişan: yarım yol gecikmesi düşülür. Son 2,5 saniye zamanlayıcıya bırakılmaz (arka planda 1 sn kayabiliyor)
+  const ckAim = () => { const k = ckOk(); return k ? Math.max(0, 450 - (k.rtt || 200) / 2) : 0; };
+  const hop = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+  async function waitExact(t) { while (t - now() > 2500) await sleep(Math.min(20000, Math.max(20, t - now() - 2400))); while (now() < t) await hop(); }
   const gclock = (ms) => { const d = new Date(ms + gOff()); const p = (n) => String(n).padStart(2, "0"); return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()); };
   function gParse(t) {
     const m = String(t || "").trim().match(/^(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?$/); if (!m || +m[1] > 23 || +m[2] > 59) return null;
@@ -4340,8 +4374,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const waveText = (w) => Object.keys(w.tr || {}).filter((u) => +w.tr[u] > 0).map((u) => fmtN(+w.tr[u]) + " " + uName(+u)).join(", ") + (w.hero ? (Object.keys(w.tr || {}).some((u) => +w.tr[u] > 0) ? " + " : "") + "kahraman" : "");
   function fireAtOf(p) {
     if (p.mode === "now") return p.created || now();
-    if (p.mode === "send") return p.tg - gOff();
-    return p.travel != null ? p.tg - p.travel - gOff() : null;
+    if (p.mode === "send") return p.tg - gOff() + ckAim();
+    return p.travel != null ? p.tg - p.travel - gOff() + ckAim() : null;
   }
   // Her dalga için gönder formunu oyuna yollar, onay sayfalarını saklar. Henüz hiçbir şey gönderilmez.
   async function atkPrepare(p, form) {
@@ -4521,6 +4555,12 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   addTask({ id: "scout", name: "Gözcü", navigates: false, enabled: () => cfg().scOn && cfg().inOn, due: scoutDue, run: scoutRun });
 
   let ATKP = null, atkWorking = false;
+  // Giden hareketlerin varış saatleri (günün saniyesi). Hedefin bağlantısı varsa sadece o hedef
+  function outArr(doc, p) {
+    const T = $$("table", doc).filter((t) => /\bout(Attack|Raid|Spy|Hero)?/i.test(t.className || "") && !(t.parentElement && t.parentElement.closest("table")));
+    const mine = T.filter((t) => $$("a[href]", t).some((a) => { const h = a.getAttribute("href") || ""; return new RegExp("[?&]x=" + p.x + "(&|$)").test(h.replace(/&amp;/g, "&")) && new RegExp("[?&]y=" + p.y + "(&|$)").test(h.replace(/&amp;/g, "&")); }));
+    return (mine.length ? mine : T).map((t) => { const e = $(".at", t), m = clean((e || t).textContent || "").match(e ? /(\d{1,2}):(\d{2}):(\d{2})/ : /(?:at|um|saat)\s*(\d{1,2}):(\d{2}):(\d{2})/i); return m ? (+m[1] * 60 + +m[2]) * 60 + +m[3] : null; }).filter((x) => x != null);
+  }
   async function atkFire(id) {
     if (!ATKP || ATKP.id !== id || ATKP.fired) return;
     ATKP.fired = true;
@@ -4534,7 +4574,18 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     actMark();
     const late = t0 - fa, n = ATKP.waves.length, ok = n - bad.length;
     const tr = Math.max.apply(null, (p.travels || [0]).map((x) => x || 0));
-    const txt = ok + "/" + n + " dalga (" + p.x + "|" + p.y + ") hedefine aynı saniyede gönderildi" + (late > 1000 ? " (" + Math.round(late / 1000) + " sn geç)" : "") + (tr ? " · varış " + gclock(t0 + tr) : "") + (bad.length ? " · " + bad.join("; ") : "");
+    // 7.40: oyunun yazdığı gerçek varış saati istenenle karşılaştırılır
+    let hit = "", miss = null;
+    if (ok && p.mode === "land") {
+      try {
+        let A = []; for (const r of res) if (r.status === "fulfilled") A = A.concat(outArr(r.value.doc, p));
+        if (!A.length) A = outArr(new DOMParser().parseFromString(await (await fetch("/build.php?gid=16&tt=1", { credentials: "same-origin", cache: "no-store" })).text(), "text/html"), p);
+        const g = new Date(p.tg), want = (g.getHours() * 60 + g.getMinutes()) * 60 + g.getSeconds(), D = A.map((a) => ((a - want + 129600) % 86400) - 43200).filter((d) => Math.abs(d) < 90).sort((a, b) => Math.abs(a) - Math.abs(b));
+        if (D.length) { miss = D[0]; hit = miss === 0 ? " · 🎯 oyun da aynı saniyeyi yazıyor" : " · ⚠️ oyuna göre " + Math.abs(miss) + " sn " + (miss > 0 ? "geç" : "erken") + " varacak"; }
+      } catch (e) { /* karşılaştırma yapılamadı */ }
+      atkSet(id, (x) => { x.miss = miss; });
+    }
+    const txt = ok + "/" + n + " dalga (" + p.x + "|" + p.y + ") hedefine aynı saniyede gönderildi" + (late > 1000 ? " (" + Math.round(late / 1000) + " sn geç)" : "") + (tr ? " · varış " + (p.mode === "land" ? gclock(p.tg - gOff()) : gclock(t0 + tr)) : "") + hit + (bad.length ? " · " + bad.join("; ") : "");
     atkSet(id, (x) => { x.status = ok ? "sent" : "failed"; x.note = txt; });
     log(bad.length ? (ok ? "warn" : "err") : "ok", "⚔️ " + txt);
     ATKP = null;
@@ -4582,7 +4633,12 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       if (fa < now() - 4000) { atkSet(p.id, (x) => { x.status = "missed"; x.note = "Hazırlık gecikti, saat kaçtı"; }); return false; }
       ATKP = { id: p.id, waves: r.waves, fa };
       log("info", "⚔️ " + p.waves.length + " dalga hazır, " + gclock(fa) + " (oyun saati) gönderilecek");
-      setTimeout(() => { atkFire(p.id); }, Math.max(0, fa - now()));
+      if (q.mode === "now") setTimeout(() => { atkFire(p.id); }, Math.max(0, fa - now()));
+      else (async () => { // 7.40: saati keskinleştir, sonra tam saniyenin içinde gönder
+        const w = await ckSharp(fa - 6000), f2 = fireAtOf(atkPlans().find((x) => x.id === p.id) || q); if (!ATKP || ATKP.id !== p.id) return;
+        if (f2 != null) ATKP.fa = f2; log("info", "⏱️ Oyun saati ölçüldü: yanılma en çok " + (isFinite(w) ? (Math.round(w / 2) / 1000).toFixed(2).replace(".", ",") + " sn" : "bilinmiyor"));
+        await waitExact(ATKP.fa); atkFire(p.id);
+      })();
     } catch (e) { atkSet(p.id, (x) => { x.retryAt = now() + 30000; x.note = "Hata: " + e.message; }); }
     finally { atkWorking = false; }
     return true;
@@ -4892,12 +4948,29 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
 
   // --- Saldırı planları ekranı
   const ATK_CATA = () => [["", "Oyunun seçimi"], ["99", "Rastgele"]].concat(Object.keys(BD).map(Number).filter((g) => g <= 45).map((g) => [String(g), bname(g)]));
+  // 7.40: tek tuşla saniye denemesi: en yakın boş vahaya 2 asker, tam yuvarlak bir saniyede varsın
+  function secTest() {
+    if (truce()) return alert("Ateşkes var, asker çıkamaz. Bitince dene.");
+    if (!cfg().running) return alert("Önce Betty'yi başlat.");
+    if (atkPlans().some((p) => p.status === "new" || p.status === "wait")) return alert("Zaten bekleyen bir plan var.");
+    if (!ckOk() && DB.run.gameOffAt == null) { ckSharp(now() + 9000).then(() => { if (ckOk()) secTest(); else alert("Oyun saati okunamadı, birazdan tekrar dene."); }); return; }
+    let B = null;
+    for (const d of Object.keys(DB.villages)) {
+      const v = DB.villages[d]; if (!v.raidOn || v.x == null) continue; const u = [4, 6, 5, 2, 1].find((x) => raidOk(x) && ((v.troops || {})[tribe() + ":" + x] || 0) >= 2) || 4, idle = idleOf(d);
+      for (const k in OAS.list) { const o = OAS.list[k]; if (o.kind === "inact" || o.gold || o.free === false || hasBeast(o) || (o.pause || 0) > now()) continue; const m = dist(o, v), pt = m + (idle >= 2 ? 0 : 6); if (m >= 2 && (!B || pt < B.pt)) B = { d, u, o, m, pt }; }
+    }
+    if (!B) return alert("Yakında boş vaha bulunamadı.");
+    const tr = travelMin(B.u, B.m) * MIN, tg = Math.ceil((now() + gOff() + tr + 270000) / 10000) * 10000, V = DB.villages[B.d];
+    mutate((d) => { d.run.atk = (d.run.atk || []).concat([{ id: "s" + now(), test: 1, did: B.d, x: B.o.x, y: B.o.y, mode: "land", tg, time: gclock(tg - gOff()), tgOff: gOff(), travel: tr, waves: [{ tr: { [B.u]: 2 }, hero: false, c1: "", c2: "", ev: 4 }], status: "new", created: now(), note: "Saniye denemesi" }]); });
+    log("info", "🎯 Saniye denemesi: " + V.name + " → (" + B.o.x + "|" + B.o.y + ") boş vaha · 2 " + uName(B.u) + " · oyun saatiyle tam " + gclock(tg - gOff()) + " olunca varacak, sonucu buraya yazacağım"); render();
+  }
   function viewAtk(b) {
     b.appendChild(tap(el("div", "display:inline-block;padding:6px 12px;border-radius:10px;background:#334155;font-weight:700;font-size:12px;margin-bottom:8px", "‹ Durum"), () => { ui.view = "home"; render(); }));
     b.appendChild(el("div", "font-weight:800;font-size:15px;margin:0 4px 4px", "⚔️ Saldırı planları"));
-    b.appendChild(el("div", "font-size:12px;color:#94a3b8;margin:0 4px 8px", "Bütün dalgalar aynı saniyede, sırayla çıkar. Betty onayı kendisi yapar. Saatler OYUN saatidir" + (DB.run.gameOffAt ? " (şu an oyun saati " + gclock(now()) + ")" : " (oyun saati ilk hazırlıkta ölçülür)") + ". Ekran açık ve oyun sekmesi önde kalmalı."));
+    b.appendChild(el("div", "font-size:12px;color:#94a3b8;margin:0 4px 8px", "Bütün dalgalar aynı saniyede, sırayla çıkar. Betty onayı kendisi yapar. Saatler OYUN saatidir" + (DB.run.gameOffAt ? " (şu an oyun saati " + gclock(now()) + ")" : " (oyun saati ilk hazırlıkta ölçülür)") + (window.BettyApp ? "." : ". Ekran açık ve oyun sekmesi önde kalmalı.")));
     if (!cfg().running) b.appendChild(el("div", "font-size:12px;font-weight:700;color:#fecaca;background:#7f1d1d;border-radius:10px;padding:8px 10px;margin-bottom:8px", "Betty DURUYOR: planlar ancak Betty çalışırken gönderilir."));
     b.appendChild(btn("+ Yeni saldırı planı", "linear-gradient(#ef4444,#b91c1c)", () => { ui.atkDraft = { did: DB.activeDid, x: null, y: null, mode: "land", time: "", waves: [{ tr: {}, hero: false, c1: "", c2: "", ev: 3 }] }; ui.view = "atkedit"; render(); }));
+    b.appendChild(btn("🎯 Saniye denemesi (boş vahaya 2 asker)", "#0369a1", () => { secTest(); }, "margin-top:8px"));
     const P = atkPlans().slice().reverse();
     if (!P.length) b.appendChild(el("div", "font-size:12px;color:#64748b;margin:8px 4px", "Plan yok."));
     for (const p of P) {
@@ -5006,10 +5079,11 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       mutate((d) => { d.run.watchAt = now(); d.run.watchGap = Math.round(rnd(45, 80) * 1000); });
       const t0 = now(); const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 15000);
       let r;
-      try { r = await fetch("/dorf1.php", { credentials: "same-origin", cache: "no-store", signal: ctl.signal }); } catch (e) { netDown = netDown || now(); return; } finally { clearTimeout(tm); }
+      try { r = await fetch("/dorf1.php", { credentials: "same-origin", cache: "no-store", signal: ctl.signal }); r.t1 = now(); } catch (e) { netDown = netDown || now(); return; } finally { clearTimeout(tm); }
       if (!r.ok) return;
       const doc = new DOMParser().parseFromString(await r.text(), "text/html");
       if (!$("#sidebarBoxVillagelist, #sidebarBoxVillageList, .villageList", doc)) { if (!$("#l1, #stockBar", doc)) return; } // oturum düşmüş olabilir
+      try { ckAdd(doc, t0, r.t1); } catch (e) { /* saat sonraki bakışta */ }
       attackCheck(doc, t0); troopNote(doc, t0);
       // Köy listesindeki saldırı işareti doğrulanana kadar diğer köylerin sayfasına da bak, sonra açık köye geri dön
       const E = EV(); const cur = readVillageList(doc).active || DB.activeDid;
