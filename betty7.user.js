@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.45.9
+// @version      7.46.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.45.9";
+  const VER = "7.46.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1756,7 +1756,9 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       if (!pk && (o.pause || 0) > now()) continue;
       out.push(Object.assign({ k, d }, o));
     }
-    for (const o of out) o.ef = raidEff(o); return out.sort((a, b) => b.ef - a.ef || a.d - b.d); // en kazançlı önce
+    // 7.46.0: köyler işi paylaşır: hedefe belirgin daha yakın başka köyümüzde yatan asker varsa o hedef bu köyde sona kalır (yakın köy gider)
+    const near = Object.keys(DB.villages).filter((d) => DB.villages[d] !== v && String(d) !== String(v.did) && DB.villages[d].raidOn && DB.villages[d].x != null && idleOf(d) >= 10).map((d) => DB.villages[d]);
+    for (const o of out) { o.ef = raidEff(o); if (!pk && near.some((w) => dist(o, w) < o.d - 3)) o.ef *= 0.3; } return out.sort((a, b) => b.ef - a.ef || a.d - b.d); // en kazançlı önce
   }
   // 7.14: köyde yatan yağma askeri: son toplu yağma sayımı ile ana sayfadaki sayımdan hangisi yeniyse
   function idleOf(did) {
@@ -1901,6 +1903,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     saveOas(); if (ok) { const R = BOOK.roll; if (R) R.p = []; BK.dirty = 1; mutate((d) => { d.run.stopP = 0; d.run.glNext = 0; for (const id in d.villages) d.villages[id].raidNext = 0; }); }
     log(ok ? "ok" : "info", "📄 " + n + " eski kayıplı rapor okundu: " + ok + " boş köyün savunma gücü öğrenildi, " + tr + " köyde asker varmış" + (ok ? ". Bundan sonra oralara kimse ölmeyecek kadar kalabalık gidilecek, asker yetmezse hiç gidilmeyecek" : ""));
   }
+  if (!DB.run.mig7460) mutate((d) => { d.run.mig7460 = 1; if (/^ts31\./.test(HOST) && (d.cfg.infR || 10) < 15) d.cfg.infR = 15; }); // kullanıcı 26.12: 31'de kılıçlı 15 kareye kadar, ötesi atlı
   if (!DB.run.mig7459) mutate((d) => { d.run.mig7459 = 1; d.run.inaForce = 1; }); // büyüyen birliksiz köyler için tarama bir kere hemen yapılsın
   // Tek rapordan ders: kayıp → beklet, dolu → 2 katı, az → ganimete yetecek kadar. true: hedef bekletildi
   // Bir dahaki sefere kaç asker: dolu döndüyse O RAPORDAKİ askerin 2 katı (yolda daha kalabalık bir sefer olabilir), değilse gelene yetecek kadar
