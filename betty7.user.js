@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.50.0
+// @version      7.50.1
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.50.0";
+  const VER = "7.50.1";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -2051,13 +2051,13 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
   // 7.45: BEKÇİ. Hesap nerede yanılırsa yanılsın: çok asker az malla dönerse o köye hemen sınır konur, köy dolu dönünce sınır kalkar. Saatte bir genel kontrol Günlük'e yazılır
   function wasteCheck(k, L, r, u, n) {
-    if (L.kind !== "inact" || !n) return; const p = (ustat(u) || {}).p || 50, cap = r.cap || n * p, q = r.total / Math.max(1, cap), C = OAS.chk = OAS.chk && OAS.chk.at ? OAS.chk : { at: now(), k: 0, got: 0, cap: 0, w: 0 };
+    if (L.kind !== "inact" || !n) return; const p = (ustat(u) || {}).p || 50, cap = r.cap || n * p, q = r.total / Math.max(1, cap), C = OAS.chk = OAS.chk && OAS.chk.at && now() - (OAS.chk.l || OAS.chk.at) < 90 * MIN ? OAS.chk : { at: now(), k: 0, got: 0, cap: 0, w: 0 }; C.l = now(); /* 7.50.1: yağma uzun durduysa (ateşkes, gece) eski yarım sayım atılır */
     C.k++; C.got += r.total; C.cap += cap;
     if (n >= 10 && q < 0.25) { C.w++; L.bad = (L.bad || 0) + 1; L.capN = Math.max(2, Math.ceil((r.total * 1.3) / p) + 1); L.capT = now() + (L.bad >= 2 ? 12 : 3) * 60 * MIN; if (L.bad === 2) log("info", "🔍 (" + k + ") " + n + " asker yine az malla döndü (" + fmtN(r.total) + "/" + fmtN(cap) + "): buraya 12 saat en çok " + L.capN + " asker"); }
     else if (q >= 0.95) { L.bad = 0; delete L.capN; delete L.capT; }
     if (now() - C.at > 60 * MIN) {
       if (C.k >= 20) { const f = Math.round((100 * C.got) / Math.max(1, C.cap)); log(f < 20 ? "warn" : "ok", "🔍 Yağma kontrolü: " + C.k + " rapor, " + fmtN(C.got) + " kaynak, asker %" + f + " dolu döndü" + (C.w ? ", " + C.w + " fazla askerli sefer yakalanıp azaltıldı" : ", boşa giden büyük sefer yok") + (OAS.chkF ? ", " + OAS.chkF + " zengin köyde asker artırıldı" : "") + (f < 20 ? ". Bu az, Claude'a göster" : "")); if (f < 20) tell("Betty: yağmada terslik olabilir", "Askerler sadece %" + f + " dolu dönüyor. Günlük resmini Claude'a at", "betty-yagma"); }
-      OAS.chk = { at: now(), k: 0, got: 0, cap: 0, w: 0 }; OAS.chkF = 0;
+      OAS.chk = { at: now(), l: now(), k: 0, got: 0, cap: 0, w: 0 }; OAS.chkF = 0;
     }
   }
   // 7.45.7: İKİNCİ BEKÇİ. Köy üst üste dolu dönüyor ama giden asker artmıyorsa içeride mal kalıyor demektir: sayı yükseltilir, köy sırada öne alınır, Günlük'e yazılır
