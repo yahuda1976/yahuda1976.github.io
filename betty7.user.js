@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.54.0
+// @version      7.55.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.54.0";
+  const VER = "7.55.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -6041,10 +6041,41 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       if (rawLv(v, 16) && now() - ((v.back || {}).t || 0) > 10 * MIN) await backRead();
     } finally { stripBusy = 0; }
   }
+  const stripGo = (u) => { userAt = now(); sessionStorage.setItem("betty7user", String(userAt)); location.href = u; };
+  // 7.55.0: simge düğmeleri (köyde olmayan bina gösterilmez)
+  function navMake(v) {
+    const w = el("div", "flex:none;display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:6px 10px;border-top:1px solid #1e3a5f");
+    for (const [ic, n, u, g] of [["🚩", "Askeri Üs", "/build.php?gid=16&tt=1", 16], ["🗡️", "Asker yolla", "/build.php?gid=16&tt=2", 16], ["📜", "Yağma listesi", "/build.php?gid=16&tt=99", 16], ["⚖️", "Pazar", "/build.php?gid=17&t=5", 17], ["🔨", "Demirci", "/build.php?gid=13", 13], ["🎓", "Akademi", "/build.php?gid=22", 22], ["🦸", "Kahraman", "/hero", 0], ["🤝", "Birlik raporu", "/alliance/reports", 0]]) {
+      if (g && !rawLv(v, g)) continue; const b = tap(el("div", "display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:40px;border-radius:10px;background:#1e3a5f;color:#e2e8f0"), () => stripGo(u)); b.appendChild(el("div", "font-size:17px;line-height:1.2", ic)); b.appendChild(el("div", "font-size:10px;font-weight:600;white-space:nowrap", n)); w.appendChild(b);
+    }
+    return w;
+  }
+  // Köyler: basınca o köye geçer; yanında saldırı, Ahır sırası ve süren inşaat
+  function vilMake() {
+    const w = el("div", "flex:none;padding:3px 10px;border-top:1px solid #1e3a5f"), ids = (DB.order || []).filter((d) => DB.villages[d]); if (ids.length < 2) return null;
+    for (const d of ids) {
+      const v = DB.villages[d], A = (DB.run.attacks || {})[d], q = ((v.qEnd || {})[20] || 0) - now(), B = (v.queue || []).filter((x) => x.ends && x.ends > now()), act = d === DB.activeDid;
+      const r = tap(el("div", "display:flex;align-items:center;gap:8px;min-height:30px;font-size:12.5px;padding:0 6px;border-radius:8px;" + (act ? "background:#1e3a5f" : "")), () => stripGo("/dorf1.php?newdid=" + d));
+      r.appendChild(el("div", "flex:1;min-width:0;font-weight:" + (act ? 800 : 600) + ";overflow:hidden;text-overflow:ellipsis;white-space:nowrap", (act ? "● " : "") + (v.name || d)));
+      if (A && cfg().atkOn) r.appendChild(el("div", "flex:none;padding:1px 7px;border-radius:7px;background:#dc2626;color:#ffffff;font-weight:800", "⚔️ " + (A.arrive ? clock(A.arrive) : "saldırı")));
+      r.appendChild(el("div", "flex:none;color:#94a3b8;white-space:nowrap", [rawLv(v, 20) ? "🐎 " + (q > 0 ? dur(q) : "boş") : "", "🔨 " + (B.length ? clock(Math.min(...B.map((x) => x.ends))) : "yok")].filter(Boolean).join("  "))); w.appendChild(r);
+    }
+    return w;
+  }
+  // Kendi bağlantıların: + açık olan sayfayı ekler (vaha, köy, bina, rapor), ✎ silme kipini açar
+  let linkEdit = 0;
+  function linkName() { const h = clean((($("#content h1, .titleInHeader, h1") || {}).textContent) || document.title || "").replace(/\s+/g, " ").trim(), u = new URL(location.href), xy = u.searchParams.get("x") != null ? "(" + u.searchParams.get("x") + "|" + u.searchParams.get("y") + ")" : ""; return ((h || { fields: "Tarlalar", village: "Köy içi", map: "Harita", build: "Bina" }[pageKind()] || "Sayfa") + (xy && h.indexOf(xy) < 0 ? " " + xy : "")).slice(0, 32); }
+  function linkMake() {
+    const w = el("div", "flex:none;display:flex;flex-wrap:wrap;gap:6px;padding:7px 10px 12px;border-top:1px solid #1e3a5f"), L = (DB.ui || {}).links || [], css = "min-height:28px;display:flex;align-items:center;padding:0 10px;border-radius:9px;font-size:12px;font-weight:700;";
+    L.forEach((x, i) => w.appendChild(tap(el("div", css + (linkEdit ? "background:#7f1d1d;color:#ffffff" : "background:#1e3a5f;color:#e2e8f0"), (linkEdit ? "✕ " : "🔗 ") + x.n), () => { if (linkEdit) { mutate((d) => { d.ui.links = (d.ui.links || []).filter((q, k) => k !== i); }); if (L.length <= 1) linkEdit = 0; renderStrip(); } else stripGo(x.u); })));
+    w.appendChild(tap(el("div", css + "background:#14532d;color:#ffffff", "＋ Bu sayfayı ekle"), () => { const u = location.pathname + location.search, n = linkName(); mutate((d) => { d.ui.links = (d.ui.links || []).filter((q) => q.u !== u).concat([{ n, u }]).slice(-12); }); renderStrip(); }));
+    if (L.length) w.appendChild(tap(el("div", css + "background:#334155;color:#e2e8f0", linkEdit ? "Bitti" : "✎"), () => { linkEdit = linkEdit ? 0 : 1; renderStrip(); }));
+    return w;
+  }
   // Dolan çubuklar: her kaynak bir satır; yeşil dolu kısım depo yüzdesi, sağda saatlik üretim. Doldukça sarı, taşmaya yakın kırmızı
   let bars = null;
   function barsMake() {
-    const w = tap(el("div", "flex:1 0 auto;display:flex;flex-direction:column;justify-content:center;gap:3px;padding:5px 12px;border-top:1px solid #1e3a5f"), () => { userAt = now(); sessionStorage.setItem("betty7user", String(userAt)); location.href = "/dorf1.php"; }); bars = [];
+    const w = tap(el("div", "flex:1 0 auto;display:flex;flex-direction:column;justify-content:center;gap:3px;padding:5px 12px;border-top:1px solid #1e3a5f"), () => stripGo("/dorf1.php")); bars = [];
     for (const ic of ["🪵", "🧱", "⚙️", "🌾"]) {
       const r = el("div", "display:flex;align-items:center;gap:8px;height:21px;font-size:13px;font-weight:700"), t = document.createElement("div"), f = document.createElement("div"), x = document.createElement("div"), p = el("div", "flex:none;width:58px;text-align:right;color:#86efac");
       t.style.cssText = "position:relative;flex:1;height:100%;border-radius:6px;overflow:hidden;background:rgba(148,163,184,.25)"; f.style.cssText = "position:absolute;left:0;top:0;bottom:0"; x.style.cssText = "position:absolute;left:8px;right:4px;top:0;line-height:21px;white-space:nowrap";
@@ -6111,7 +6142,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   function renderStrip() {
     try {
       const on = cfg().stripOn !== false; strip.style.display = on && !ui.open ? "block" : "none"; if (!on || ui.open || sdr) return;
-      const op = stripOpen(), y0 = sbody ? sbody.scrollTop : 0, flip = () => {
+      const op = stripOpen(), y0 = sbody ? sbody.scrollTop : +(sessionStorage.getItem("betty7sc") || 0), flip = () => {
         // ☰ sağa/aşağı taşındıysa açılan pencere ekrandan taşmasın
         if (!op) { const g = swGet(); if (g.x + g.w > 1 || g.y + g.h > 1) { g.x = Math.max(0, Math.min(g.x, 1 - g.w)); g.y = Math.max(0, Math.min(g.y, 1 - g.h)); swSet(g); } }
         mutate((d) => { d.ui.strip = op ? 0 : 1; }); renderStrip(); if (!op) stripFresh(true);
@@ -6122,10 +6153,12 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const hd = el("div", "flex:none;display:flex;align-items:center;height:34px;padding:0 34px"); hd.appendChild(stripGrab(el("div", "flex:1;min-width:0;line-height:34px;text-align:center;font-weight:800;font-size:12px;color:#7dd3fc;white-space:nowrap;overflow:hidden", "KISA YOLLAR"), "m")); hd.appendChild(stripGrab(el("div", "flex:none;line-height:34px;padding:0 8px;font-weight:800;font-size:15px;color:#94a3b8", "✕"), "m", flip)); sbox.appendChild(hd);
       sbody = el("div", "flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column");
       if (((DB.villages[DB.activeDid] || {}).stock || {}).res) sbody.appendChild(barsMake());
+      { const v0 = DB.villages[DB.activeDid]; if (v0) sbody.appendChild(navMake(v0)); }
       for (const [ic, a, b, fn, bg] of stripRows()) { const r = tap(el("div", "flex:1 0 auto;display:flex;align-items:center;gap:10px;padding:5px 12px;border-top:1px solid #1e3a5f;font-size:13px;" + (bg ? "background:" + bg + ";color:#ffffff" : "")), fn), t = el("div", "min-width:0"); r.appendChild(el("div", "flex:none", ic)); t.appendChild(el("div", "font-weight:700;white-space:pre-line", a)); if (b) t.appendChild(el("div", "font-size:11.5px;color:#94a3b8;white-space:pre-line;margin-top:2px", b)); r.appendChild(t); sbody.appendChild(r); }
+      { const V = vilMake(); if (V) sbody.appendChild(V); sbody.appendChild(linkMake()); }
       sbox.appendChild(sbody);
       for (const h of ["nw", "ne", "sw", "se"]) { const T = h[0] === "n" ? "top" : "bottom", L = h[1] === "w" ? "left" : "right", c = el("div", "position:absolute;width:32px;height:32px;" + T + ":0;" + L + ":0"); c.appendChild(el("div", "position:absolute;width:11px;height:11px;" + T + ":5px;" + L + ":5px;border-" + T + ":3px solid #7dd3fc;border-" + L + ":3px solid #7dd3fc;border-" + T + "-" + L + "-radius:9px")); sbox.appendChild(stripGrab(c, h)); }
-      strip.appendChild(sbox); stripPlace(); if (y0) sbody.scrollTop = y0;
+      strip.appendChild(sbox); stripPlace(); if (y0) sbody.scrollTop = y0; sbody.addEventListener("scroll", () => { try { sessionStorage.setItem("betty7sc", String(Math.round(sbody.scrollTop))); } catch (e) { /* yok */ } }, { passive: true });
     } catch (e) { strip.style.display = "none"; }
   }
   // 7.52.0 (kullanıcı 26.12): üstteki kaynak çubuğunun hemen altında, her kaynağın kendi yerinde: saatlik üretim, dolmasına kalan süre (saniye saniye), yoldaki yağma. Ek sayfa okumaz, oyunun tıklamalarını engellemez
