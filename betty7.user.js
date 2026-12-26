@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.50.1
+// @version      7.50.2
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.50.1";
+  const VER = "7.50.2";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1738,29 +1738,36 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     [(x) => /beginner|newbie|protection|koruma|anfängerschutz/i.test(x), "KORUMA hakkında duyuru: kimse sana saldıramaz ya da korumanın bitiş zamanı.", "Bir şey yapmaz."],
     [(x) => /maintenance|restart|downtime|update|bakım|güncelleme|yeniden başlat|wartung/i.test(x), "BAKIM ya da güncelleme: oyun kısa süre kapanabilir.", "Oyun kapanırsa bekler, açılınca devam eder."],
     [(x) => /account sitter|deputy|vekil|dual/i.test(x), "HESAP VEKİLİ hakkında duyuru.", "Bir şey yapmaz, kendin bak."],
+    [(x) => /(increase|boost|raise).{0,40}production|üretim.{0,60}(artır|yükselt)|watching a video|video izle/i.test(x), "OYUNUN REKLAMI: bütün köylerin üretimini altınla %25, video izleyerek %15 artırabilirsin.", "Bir şey yapmaz, altın harcamaz.", 1],
     [(x) => /plus|gold club|production bonus|\+25|altın kulüb|üretim bonus/i.test(x) && /expire|end|run out|bit|sona|auslauf|abl/i.test(x), "PLUS, Gold Club ya da üretim bonusunun süresi bitiyor.", "Kendisi uzatmaz, karar senin."],
-    [(x) => /gold|altın|offer|sale|discount|indirim|kampanya|teklif|bonus|angebot/i.test(x), "ALTIN, indirim ya da kampanya duyurusu.", "Altın satın almaz."],
+    [(x) => /gold|altın|offer|sale|discount|indirim|kampanya|teklif|bonus|angebot/i.test(x), "ALTIN, indirim ya da kampanya duyurusu.", "Altın satın almaz.", 1],
     [(x) => /email|e-mail|e-posta|password|şifre|verify|doğrula/i.test(x), "HESAP ya da e-posta hakkında duyuru.", "Dokunmaz. Şifreni kimseye verme."],
     [(x) => /tournament|event|etkinlik|turnuva|special|christmas|noel|new year|yılbaşı|easter|halloween/i.test(x), "ÖZEL ETKİNLİK duyurusu.", "Bir şey yapmaz, istersen Claude'a at."],
     [(x) => /server|round|game ?world|sunucu|oyun dünya|spielwelt/i.test(x), "OYUN DÜNYASI (sunucu) hakkında duyuru.", "Bir şey yapmaz."],
   ];
-  const newsTr = (x) => { const h = NEWST.find((r) => r[0](x)); return h ? { m: h[1], b: h[2], ok: 1 } : { m: "Bu yazıyı tanımadım.", b: "Bir şey yapmadım. Yazıyı Claude'a at, Türkçesini söylesin ve bana öğretsin.", ok: 0 }; };
+  const newsTr = (x) => { const h = NEWST.find((r) => r[0](x)); return h ? { m: h[1], b: h[2], ok: 1, ad: h[3] || 0 } : { m: "Bu yazıyı tanımadım.", b: "Bir şey yapmadım. Yazıyı Claude'a at, Türkçesini söylesin ve bana öğretsin.", ok: 0 }; };
   const newsKey = (x) => x.replace(/\d+:\d{2}:\d{2}/g, "#").toLowerCase(); // geri sayım her saniye değişir
   const newsWhen = (x, off) => newsDates(x, off).map((t) => stamp(t)).join(" ve ");
-  let newsAt = 0;
+  let newsAt = 0; const NEWSM = {};
   function newsRead() {
     if (now() - newsAt < 15000) return; newsAt = now();
     const A = newsItems(); if (!A.length) return;
-    const N = DB.run.news || [], off = srvOff();
+    const off = srvOff();
     for (const { e, x } of A) {
-      const k = newsKey(x); let o = N.find((n) => n.k === k);
+      const k = newsKey(x); let o = (DB.run.news || []).find((n) => n.k === k);
       if (!o) {
-        const r = newsTr(x), w = newsWhen(x, off); o = { k, x, t: now(), w };
+        const r = newsTr(x), w = newsWhen(x, off), q = r.m + "|" + w + (r.ok ? "" : "|" + k); o = { k, x, t: now(), w };
+        // 7.50.2: aynı konu günde bir kere haber verilir (kullanıcı 26.12: altın reklamı 10 kere bildirim attı). Reklamlar telefona hiç bildirilmez. Kayıt ayrı yerde de durur, ana kayıt yazılamasa bile tekrarlamaz
+        let G = {}; try { G = JSON.parse(localStorage.getItem("betty7news:" + HOST) || "{}") || {}; } catch (e2) { G = {}; }
+        const seen = Math.max(G[q] || 0, NEWSM[q] || 0), fresh = now() - seen > 24 * 60 * MIN; NEWSM[q] = now();
+        if (fresh) { for (const z in G) if (now() - G[z] > 48 * 60 * MIN) delete G[z]; G[q] = now(); try { localStorage.setItem("betty7news:" + HOST, JSON.stringify(G)); } catch (e2) { /* depolama dolu: bildirim atılmaz */ r.ad = 1; } }
         mutate((d) => { d.run.news = (d.run.news || []).filter((n) => n.k !== k).concat([o]).slice(-25); });
-        log(r.ok ? "ok" : "warn", "📢 YENİ OYUN DUYURUSU: " + r.m + (w ? " Senin saatinle: " + w + "." : "") + " Betty: " + r.b + " | Oyundaki yazı: “" + x + "”");
-        tell("📢 Oyun duyurusu", r.m + (w ? " (" + w + ")" : "") + " · " + r.b, "betty-news-" + now());
+        if (fresh) {
+          log(r.ad ? "info" : r.ok ? "ok" : "warn", "📢 " + (r.ad ? "Oyun reklamı: " : "YENİ OYUN DUYURUSU: ") + r.m + (w ? " Senin saatinle: " + w + "." : "") + " Betty: " + r.b + " | Oyundaki yazı: “" + x + "”");
+          if (!r.ad) tell("📢 Oyun duyurusu", r.m + (w ? " (" + w + ")" : "") + " · " + r.b, "betty-news");
+        }
       }
-      if (now() - o.t < 60 * MIN) { e.style.outline = "3px solid #facc15"; e.style.outlineOffset = "2px"; } // ilk 1 saat yazının yeri sarı çerçeveli
+      if (now() - o.t < 60 * MIN && !newsTr(x).ad) { e.style.outline = "3px solid #facc15"; e.style.outlineOffset = "2px"; } // ilk 1 saat yazının yeri sarı çerçeveli
     }
   }
   function viewNews(b) {
