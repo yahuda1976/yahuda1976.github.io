@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.48.1
+// @version      7.48.2
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.48.1";
+  const VER = "7.48.2";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1671,12 +1671,15 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const TRX = /truce|cease-?fire|waffenruhe|waffenstillstand|ateşkes|trêve|tregua|trégua|rozejm|перемири/i;
   const truce = () => { const t = DB.run.truce; return t && t.to > now() ? t : null; };
   const truceHit = (at) => { const t = truce(); return !!t && at > t.from - 3 * MIN && at < t.to + 2 * MIN; };
+  // 7.48.2: oyun ateşkeste asker göndermeye izin veriyor (26.12 gerçek oyunda bakıldı), sadece ateşkes içinde VARAN savaşmıyor. O yüzden oyuncu köyüne varışı bitişten en az 1 dk sonraya denk gelen sefer önceden çıkar:
+  // depolar doluyken ilk biz varırız. En hızlı birlikle hesaplanır (yavaşı zaten daha geç varır). Vahaya gidilmez: hayvanlar ateşkes bitince yeniden sayılmalı. 40 dakikadan uzak yol sonraya kalır
+  const truceEarly = (d, did) => { const t = truce(); if (!t || now() < t.from) return false; const W = [1, 2, 3, 4, 5, 6].filter((u) => raidOk(u)).map((u) => travelMin(u, d, did)); const w = W.length ? Math.min(...W) : 0; return w > 0 && w <= 40 && now() + w * MIN >= t.to + MIN; };
   const dm = (t) => { const d = new Date(t); return two(d.getDate()) + "." + two(d.getMonth() + 1) + " " + clock(t); };
   let truceAt = 0;
   function truceRead() {
     if (now() - truceAt < 20000) return; truceAt = now();
     const t0 = DB.run.truce;
-    if (t0 && t0.to <= now()) { mutate((d) => { d.run.truce = null; d.run.glNext = 0; d.run.otherAt = now(); for (const k in d.villages) d.villages[k].raidNext = 0; }); if (cfg().running && !job()) scanAsk(); log("ok", "🕊️ Ateşkes bitti: önce vahalar yeniden taranıyor, sonra yağma başlıyor"); return; }
+    if (t0 && t0.to <= now()) { mutate((d) => { d.run.truce = null; d.run.glBad = 0; d.run.bgRaidBad = 0; d.run.glNext = 0; d.run.otherAt = now(); for (const k in d.villages) d.villages[k].raidNext = 0; }); if (cfg().running && !job()) scanAsk(); log("ok", "🕊️ Ateşkes bitti: önce vahalar yeniden taranıyor, sonra yağma başlıyor"); return; }
     const E = $$("li, p, .infobox, .infoboxContent").filter((e) => !panel.contains(e)).map((e) => clean(e.textContent || "").replace(/\s+/g, " ").trim()).filter((x) => x.length < 700 && TRX.test(x) && /\d{1,2}:\d{2}/.test(x)).sort((a, b) => a.length - b.length)[0]; if (!E) return;
     const st = clean(($("#servertime, .stime, #stime, #serverTime") || document.body || {}).textContent || "").match(/UTC\s*([+-]\s*\d{1,2})?/), off = st && st[1] ? +st[1].replace(/\s/g, "") : 0;
     const T = [...E.matchAll(/(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4}|\d{2})\D{1,12}?(\d{1,2}):(\d{2})/g)].map((m) => Date.UTC(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2] - 1, +m[1], +m[4] - off, +m[5]));
@@ -1760,7 +1763,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const ina = o.kind === "inact"; if (o.gold ? !c.gfOn : ina ? !c.inOn : !c.orOn) continue;
       const d = dist(o, v); if (o.gold ? d > 45 : !o.manual && d > (ina ? inRad() : Math.min(orR(), oReach()))) continue;
       if ((!pk && stopped(ina)) || (ina && ((OAS.guard || {})[k] || 0) > now())) continue;
-      if (truce()) { const S = USPD[tribe()] || USPD[3], near = d <= c.infR, sp = Math.min(...[1, 2, 3, 4, 5, 6].filter((u) => raidOk(u) && (near || !ustat(u).inf)).map((u) => S[u - 1]).concat(near ? [S[1]] : [])); const w = d / ((isFinite(sp) ? sp : 7) * TSPD) * 60 * MIN; if (truceHit(now() + w) || truceHit(now() + w + 3 * MIN) || truceHit(now())) continue; }
+      if (truce() && truceHit(now()) && now() >= truce().from) { if (!ina || !truceEarly(d, v.did)) continue; }
+      else if (truce()) { const S = USPD[tribe()] || USPD[3], near = d <= c.infR, sp = Math.min(...[1, 2, 3, 4, 5, 6].filter((u) => raidOk(u) && (near || !ustat(u).inf)).map((u) => S[u - 1]).concat(near ? [S[1]] : [])); const w = d / ((isFinite(sp) ? sp : 7) * TSPD) * 60 * MIN; if (truceHit(now() + w) || truceHit(now() + w + 3 * MIN) || truceHit(now())) continue; }
       const last = Math.max(0, ...Object.values(o.last || {})); // aynı hedefe iki köyden üst üste gidilmez
       if (!pk && ina && inWait(o)) continue;
       if (!pk && now() - last < (ina ? inGap(o, idle, pe) : every || c.orEvery) * MIN) continue; // 7.43: köyün saatlik kazancına göre
@@ -2154,7 +2158,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         const P = await atkPrepare({ x: o.x, y: o.y, waves: [{ tr: { [u]: n }, ev: 4 }] }, F.f).catch((e) => ({ error: e.message }));
         const L = OAS.list[o.k];
         if (P.error && /no village|kein dorf|köy yok|bulunmuyor/i.test(P.error)) { delete OAS.list[o.k]; saveOas(); continue; }
-        if (P.error && o.kind === "inact" && /oyun:/.test(P.error)) { if (L) { L.pause = now() + 12 * 60 * MIN; L.note = P.error; saveOas(); } continue; } // başlangıç koruması vb.: o köy 12 saat bekler, yağma sürer
+        if (P.error && o.kind === "inact" && /oyun:/.test(P.error)) { if (L) { L.pause = truce() ? truce().to + MIN : now() + 12 * 60 * MIN; L.note = P.error; saveOas(); } continue; } // başlangıç koruması vb.: o köy 12 saat bekler, yağma sürer
         if (P.error && isNet(P.error) && netN++ < 6) { delete used[o.k]; await sleep(2000); continue; }
         if (P.error) { bad++; if (L) { L.pause = now() + 15 * MIN; L.note = P.error; } err = P.error; try { F = await getForm(); for (const q in H) delete H[q]; Object.assign(H, F.home); } catch (e) { break; } continue; }
         await sleep(rnd(250, 600));
@@ -2312,7 +2316,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
               const C = T.slice(q, q + 100), hm = new Date().toTimeString().slice(0, 5).replace(":", ""), name = ("Betty " + tag + " " + hm + (no > 1 ? "-" + no : "") + " " + (v.name || did)).slice(0, 30).trim(); // saat adın içinde: eski liste kalmış olsa da isim çakışmaz
               lastSay = "📜 Yeni liste: " + name + " (" + C.length + " hedef)"; renderBubble(); mutate((d) => { if (d.run.job) d.run.job.t = now(); });
               let nm = name; mutate((d) => { d.run.glMine = (d.run.glMine || []).concat([nm]).slice(-40); }); /* liste oluşurken sayfa kapanırsa kendi listesini yabancı sanmasın */ const r = await makeFarmList(did, nm, C[0].u, C[0].n, C).catch((e) => { if (!/unique|already exists/i.test(e.message)) throw e; nm = name.slice(0, 27) + " b" + rnd(1, 9).toString().slice(0, 1); mutate((d) => { d.run.glMine = (d.run.glMine || []).concat([nm]).slice(-40); }); return makeFarmList(did, nm, C[0].u, C[0].n, C); }); if (!r.added) { log("warn", "📜 " + name + ": oyun hiçbir hedefi kabul etmedi" + (r.err ? " (" + r.err + ")" : "")); if (!pl) throw new Error("vahalar listeye eklenemedi: " + r.err); continue; }
-              if (r.failed && r.failed <= 15 && r.added > r.failed) mutate((d) => { const B = d.run.glBan = d.run.glBan || {}; for (const k in B) if (B[k] < now()) delete B[k]; for (const k of r.bad) B[k] = now() + 24 * 60 * MIN; }); // bir daha denenmez, Günlük'e yazılmaz
+              if (!truce() && r.failed && r.failed <= 15 && r.added > r.failed) mutate((d) => { const B = d.run.glBan = d.run.glBan || {}; for (const k in B) if (B[k] < now()) delete B[k]; for (const k of r.bad) B[k] = now() + 24 * 60 * MIN; }); // bir daha denenmez, Günlük'e yazılmaz
               else if (r.failed) log("info", "📜 " + name + ": " + r.failed + " hedefi oyun kabul etmedi (" + r.err + ")");
               L[nm] = { did, T: C.map((o) => [o.k, o.u, o.n]), pl, bad: r.bad || [] };
             }
@@ -2341,7 +2345,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
             for (const name in L) if (L[name].did === did) for (const [k, u, n] of L[name].T) { const o = OAS.list[k]; if (!o || L[name].bad.indexOf(k) >= 0) continue; for (const f of ["last", "sent", "su", "lastEv"]) o[f] = o[f] || {}; o.last[did] = now(); o.sent[did] = n; o.su[did] = u; o.lastEv[did] = 4; o.raids = (o.raids || 0) + 1; arrAdd(o, did, u); }
             const T = [].concat(...Object.keys(L).filter((x) => L[x].did === did).map((x) => L[x].T)).slice(0, 200).map(([k, u, n]) => ({ t: now(), did, x: +k.split("|")[0], y: +k.split("|")[1], n, u, a: "boş" }));
             mutate((d) => { d.run.raidLog = T.concat(d.run.raidLog || []).slice(0, 400); });
-            log("ok", "📜🏹 " + (DB.villages[did].name || did) + ": Gold listesiyle " + (w.v + w.p ? w.v + " vaha, " + w.p + " oyuncu köyü" : "liste") + " · " + sent + " asker gitti · köyde " + h1 + " kaldı" + (h1 >= 20 ? " (gidilebilecek " + (note[did] || {}).all + " hedef vardı)" : ""));
+            log("ok", "📜🏹 " + (DB.villages[did].name || did) + ": Gold listesiyle " + (w.v + w.p ? w.v + " vaha, " + w.p + " oyuncu köyü" : "liste") + " · " + sent + " asker gitti" + (truceHit(now()) ? " (ateşkes biter bitmez varacaklar)" : "") + " · köyde " + h1 + " kaldı" + (h1 >= 20 ? " (gidilebilecek " + (note[did] || {}).all + " hedef vardı)" : ""));
           }
           vset(did, (o) => { o.raidHome = { n: h1, at: now() }; });
         }
