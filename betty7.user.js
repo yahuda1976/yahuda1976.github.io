@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.45.0
+// @version      7.45.1
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.45.0";
+  const VER = "7.45.1";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -963,6 +963,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   async function heyBag() {
     try { const q = await fetch("/api/v1/hero/v2/screen/inventory", { credentials: "same-origin" }); if (!q.ok) return null; const J = await q.json(); if (!Array.isArray(J.itemsInventory)) return null; const b = [0, 0, 0, 0]; for (const o of J.itemsInventory) if (o.typeId >= 145 && o.typeId <= 148) b[o.typeId - 145] += +o.amount || 0; return b; } catch (e) { return null; }
   }
+  function bagKeep(v) { try { if (!cfg().prepOn || !cfg().settleOn || (v && prepOf(v)) || DB.run.prepOff === prepVils().length) return null; const l = cpLeft(); if (l == null || l > 40 * 60 * MIN) return null; if (Object.values(DB.villages).some((q) => settlersHome(q) >= 3)) return null; const c = uCost(10); return c ? c.map((x) => x * 3) : null; } catch (e) { return null; } }
   async function heyFill(scope, gid, to) {
     if (!cfg().invOn || (DB.run.invEmptyUntil || 0) > now()) return false;
     const fu = $(".resource.transfer.fillUp, [class*='fillUp']", scope || document); if (!fu) return false;
@@ -970,7 +971,11 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const c = gid ? costOf(gid, to || 1) : null, st = c ? readStock(document, true) : null;
     if (c && st && st.res) {
       const bag = await heyBag(), miss = c.map((x, i) => Math.max(0, x - Math.max(0, st.res[i] || 0)));
+      // 7.45.1: kültür puanının dolmasına 40 saatten az kalınca 3 yerleşimcinin parası heybede saklanır; sadece hazırlık yapan köy kullanabilir
+      const RS = bag && bagKeep(DB.villages[DB.activeDid]);
+      if (RS && miss.some((m, i) => m > 0 && bag[i] - m < RS[i])) { vset(DB.activeDid, (o) => { o.bagNo = now() + 60 * MIN; }); if (now() - (DB.run.bagSay || 0) > 6 * 60 * MIN) { mutate((d) => { d.run.bagSay = now(); }); log("info", "🎒 Heybedeki kaynak yeni köy hazırlığı için saklanıyor"); } return false; }
       if (bag && miss.some((m, i) => m > bag[i])) {
+        vset(DB.activeDid, (o) => { o.bagNo = now() + 30 * MIN; }); // aynı bina için boşuna gidip gelmesin
         if (now() - (DB.run.heySay || 0) > 60 * MIN) { mutate((d) => { d.run.heySay = now(); }); log("info", "🎒 " + bname(gid) + " için eksik " + miss.map((m, i) => (m > bag[i] ? fmtN(m) + " " + RES_TR[i].toLowerCase() + " (heybede " + fmtN(bag[i]) + ")" : "")).filter(Boolean).join(", ") + ": heybe yetmiyor, boşuna çekilmedi"); }
         return false;
       }
@@ -1079,7 +1084,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       }
       const t = list.find((x) => affordable(x.cost, V.stock));
       if (!t) {
-        if (cfg().invOn && (DB.run.invEmptyUntil || 0) < now() && etaMs(list[0].cost, V) > cfg().invMinWait * MIN && Math.max(list[0].cost[0], list[0].cost[1], list[0].cost[2]) <= (V.stock ? V.stock.wh : 0) && list[0].cost[3] <= (V.stock ? V.stock.gr : 0)) {
+        if (cfg().invOn && (DB.run.invEmptyUntil || 0) < now() && (V.bagNo || 0) < now() && etaMs(list[0].cost, V) > cfg().invMinWait * MIN && Math.max(list[0].cost[0], list[0].cost[1], list[0].cost[2]) <= (V.stock ? V.stock.wh : 0) && list[0].cost[3] <= (V.stock ? V.stock.gr : 0)) {
           const t0 = list[0];
           setJob({ type: "build", did, step: "open", t: now(), n: 0, slot: t0.slot, gid: t0.gid, to: t0.to, fresh: !!t0.fresh, qBefore: q.length, name: tName(t0), tab: 0, bag: 1 });
           lastSay = "Heybeyle tamamlanacak: " + tName(t0);
