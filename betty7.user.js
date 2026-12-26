@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.49.1
+// @version      7.49.2
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.49.1";
+  const VER = "7.49.2";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1689,6 +1689,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // 7.21: ATEŞKES. Oyunun bilgi kutusundaki duyurudan okunur ("At 24.12.26, 11:00 there will be truce … until 26.12.26, 15:00").
   // O sırada varan asker savaşmaz, kaynak getirmez: varışı ateşkese denk gelen hiçbir yağma yollanmaz.
   const TRX = /truce|cease-?fire|waffenruhe|waffenstillstand|ateşkes|trêve|tregua|trégua|rozejm|перемири/i;
+  const TREND = /ateşkes[^.!]{0,12}\d[^!]{0,40}?(bitmiş|bitti|sona er(di|miş))|(truce|cease-?fire)[^!]{0,60}?(has ended|ended|is over|has expired)|(waffenruhe|waffenstillstand)[^!]{0,60}?(beendet|geendet|vorbei|abgelaufen)|troops will fight|birlikler savaşacak/i;
   const truce = () => { const t = DB.run.truce; return t && t.to > now() ? t : null; };
   const truceHit = (at) => { const t = truce(); return !!t && at > t.from - 3 * MIN && at < t.to + 2 * MIN; };
   // 7.48.2: oyun ateşkeste asker göndermeye izin veriyor (26.12 gerçek oyunda bakıldı), sadece ateşkes içinde VARAN savaşmıyor. O yüzden oyuncu köyüne varışı bitişten en az 1 dk sonraya denk gelen sefer önceden çıkar:
@@ -1705,6 +1706,10 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const t0 = DB.run.truce;
     if (t0 && t0.to <= now()) { mutate((d) => { d.run.truce = null; d.run.glBad = 0; d.run.bgRaidBad = 0; d.run.glNext = 0; d.run.otherAt = now(); for (const k in d.villages) d.villages[k].raidNext = 0; }); if (cfg().running && !job()) scanAsk(); log("ok", "🕊️ Ateşkes bitti: önce vahalar yeniden taranıyor, sonra yağma başlıyor"); return; }
     const E = $$("li, p, .infobox, .infoboxContent").filter((e) => !panel.contains(e)).map((e) => clean(e.textContent || "").replace(/\s+/g, " ").trim()).filter((x) => x.length < 700 && TRX.test(x) && /\d{1,2}:\d{2}/.test(x)).sort((a, b) => a.length - b.length)[0]; if (!E) return;
+    if (TREND.test(E)) { // 7.49.2: "Ateşkes 26.12.26, 15:00 tarihinde bitmiştir ... 27.12.26, 15:00 tarihine kadar" (ikinci tarih sadece açlık koruması): bu BİTTİ duyurusudur, ateşkes diye okunmaz. Yanlış okunan kayıt da silinir
+      if (t0 && t0.to > now()) { mutate((d) => { d.run.truce = null; d.run.truceW = { from: now() - 48 * 60 * MIN, to: Math.min(t0.from, now()) }; d.run.glBad = 0; d.run.bgRaidBad = 0; d.run.glNext = 0; d.run.otherAt = now(); for (const k in d.villages) d.villages[k].raidNext = 0; }); if (cfg().running && !job()) scanAsk(); log("ok", "🕊️ Duyuru: ateşkes BİTMİŞ. Yağma hemen başlıyor"); }
+      return;
+    }
     const st = clean(($("#servertime, .stime, #stime, #serverTime") || document.body || {}).textContent || "").match(/UTC\s*([+-]\s*\d{1,2})?/), off = st && st[1] ? +st[1].replace(/\s/g, "") : 0;
     const T = [...E.matchAll(/(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4}|\d{2})\D{1,12}?(\d{1,2}):(\d{2})/g)].map((m) => Date.UTC(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2] - 1, +m[1], +m[4] - off, +m[5]));
     if (!T.length) return;
@@ -1942,6 +1947,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     saveOas(); if (ok) { const R = BOOK.roll; if (R) R.p = []; BK.dirty = 1; mutate((d) => { d.run.stopP = 0; d.run.glNext = 0; for (const id in d.villages) d.villages[id].raidNext = 0; }); }
     log(ok ? "ok" : "info", "📄 " + n + " eski kayıplı rapor okundu: " + ok + " boş köyün savunma gücü öğrenildi, " + tr + " köyde asker varmış" + (ok ? ". Bundan sonra oralara kimse ölmeyecek kadar kalabalık gidilecek, asker yetmezse hiç gidilmeyecek" : ""));
   }
+  if (!DB.run.mig7492) mutate((d) => { d.run.mig7492 = 1; if (/^ts20\./.test(HOST) && (d.cfg.npcMaxPerDay || 0) < 20) d.cfg.npcMaxPerDay = 20; }); // kullanıcı 26.12: altın sorun değil, takas 10'da takılmasın
   if (!DB.run.mig7486) mutate((d) => { d.run.mig7486 = 1; if (/^ts20\./.test(HOST)) { d.cfg.npcOn = true; d.cfg.npcHub = true; } }); // kullanıcı 26.12 onayladı: 20'de başkentte NPC ile atlı
   if (!DB.run.mig7460) mutate((d) => { d.run.mig7460 = 1; if (/^ts31\./.test(HOST) && (d.cfg.infR || 10) < 15) d.cfg.infR = 15; }); // kullanıcı 26.12: 31'de kılıçlı 15 kareye kadar, ötesi atlı
   if (!DB.run.mig7459) mutate((d) => { d.run.mig7459 = 1; d.run.inaForce = 1; }); // büyüyen birliksiz köyler için tarama bir kere hemen yapılsın
@@ -4344,7 +4350,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     await sleep(rnd(1000, 2000));
     const b = $(".buildingList .finishNow button, .buildingList button.finishNow");
     if (!b) { vset(j.did, (o) => { o.instNext = now() + 20 * MIN; }); setJob(null); return; }
-    const qn = ((DB.villages[j.did] || {}).queue || []).filter((x) => x.ends && x.ends > now()).length;
+    const qn = Math.max(1, ((DB.villages[j.did] || {}).queue || []).filter((x) => x.ends && x.ends > now()).length); /* 7.49.2: düğme varsa en az 1 iş vardır */
     b.click();
     let ok = null;
     for (let i = 0; i < 16 && !ok; i++) {
@@ -5695,7 +5701,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const tot = s.res.reduce((a, b) => a + b, 0);
       const isHub = did === c.hubDid, npcHere = c.npcOn && (!c.npcHub || isHub);
       // 7.12.2: merkezde asker basmayı tek bir kaynak engelliyorsa (ör. kil bitti, tahıl bol) taşmayı beklemeden dengele
-      const hubStuck = npcHere && isHub && !queuesFull(v) && activeGoals(v).length > 0 && lo < 0.12 && tot >= Math.min((s.wh * 3 + s.gr) * 0.35, /^ts20\./.test(HOST) && cavFirst(v) && gday().npc < 6 ? 20000 : Infinity); // 7.48.6 (kullanıcı 26.12): 20'de atlı hedefi dolana kadar 20 bin kaynakta takas, günde en çok 6
+      const hubStuck = npcHere && isHub && !queuesFull(v) && activeGoals(v).length > 0 && lo < 0.12 && tot >= Math.min((s.wh * 3 + s.gr) * 0.35, /^ts20\./.test(HOST) && cavFirst(v) && gday().npc < 16 ? 20000 : Infinity); // 7.48.6 (kullanıcı 26.12): 20'de atlı hedefi dolana kadar 20 bin kaynakta takas, günde en çok 6
       if (fr[hi] < c.ofFill / 100 && !hubStuck) continue;
       if (lo > 0.5) continue; // hepsi doluysa normal harcama yeter
       if (npcHere && gday().npc < c.npcMaxPerDay && npcPlaces(v).length && !((v.npcNext || 0) > now())) {
