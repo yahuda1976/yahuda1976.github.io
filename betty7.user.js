@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.39.1
+// @version      7.39.2
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.39.1";
+  const VER = "7.39.2";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -253,7 +253,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
 
   // ------------------------------------------------------------------ tek sekme kilidi
-  let TAB = sessionStorage.getItem("betty7tab");
+  let TAB = window.BettyApp ? "uygulama" : sessionStorage.getItem("betty7tab"); // uygulamada dünya başına tek sayfa var: taze pencere 45 sn beklemesin
   if (!TAB) { TAB = Math.random().toString(36).slice(2, 10); sessionStorage.setItem("betty7tab", TAB); }
   function lockInfo() { try { return JSON.parse(localStorage.getItem(LOCK) || "null"); } catch (e) { return null; } }
   function haveLock() {
@@ -947,6 +947,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (!e) return "";
     const c2 = e.cloneNode(true); for (const x of c2.querySelectorAll("script, style, button, .button")) x.remove();
     let t = clean(c2.textContent).replace(/jQuery\(.*$/s, "").replace(/\s+/g, " ").trim();
+    { const q = t.match(/tarih\s*:?\s*(\d{1,2}\.\d{1,2})\.?\D{0,14}?(\d{1,2}:\d{2})/i); if (q) return "kaynak " + q[1] + " saat " + q[2] + "'de yetecek"; } // 7.39.2: Türkçe oyun yazısı
     const m = t.match(/(\d{1,2}\.\d{1,2}\.?\s*(?:at|um|saat)?\s*\d{1,2}:\d{2})/);
     if (m && /enough|genug|yeterli|kaynak/i.test(t)) t = "kaynak " + m[1].replace(/\s*(?:at|um|saat)\s*/, " saat ") + " yetecek";
     return t.slice(0, 90);
@@ -1657,7 +1658,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       lastSay = "🔍 Birlikler kontrol ediliyor: " + Math.min(W.length, i + 6) + "/" + W.length; renderBubble(); await sleep(rnd(80, 200));
     }
     saveOas(); const S = DB.run.vetSum || { n: 0, a: 0 }; S.n += n; S.a += al; const left = vetList().length;
-    if (!left || !n) { if (S.n) log("ok", "🔍 " + S.n + " oyuncu köyünün birliği oyundan kontrol edildi, " + S.a + " tanesi birlik üyesi ya da silinmiş çıktı: gidilmeyecek"); mutate((d) => { d.run.vetSum = null; d.run.vetNext = now() + (n ? 0 : 2 * MIN); }); vsetAll((o) => { o.raidNext = 0; }); } else mutate((d) => { d.run.vetSum = S; });
+    if (!left || !n) { const Q = DB.run.vetLog || { n: 0, a: 0, at: 0 }; Q.n += S.n; Q.a += S.a; const say = Q.n > 0 && now() - Q.at > 30 * MIN; // Günlük dolmasın: yarım saatte bir toplam
+      if (say) log("ok", "🔍 " + Q.n + " oyuncu köyünün birliği oyundan kontrol edildi, " + (Q.a ? Q.a + " tanesi birlik üyesi ya da silinmiş çıktı: gidilmeyecek" : "hepsi uygun")); mutate((d) => { d.run.vetLog = say ? { n: 0, a: 0, at: now() } : Q; d.run.vetSum = null; d.run.vetNext = now() + (n ? 0 : 2 * MIN); }); vsetAll((o) => { o.raidNext = 0; }); } else mutate((d) => { d.run.vetSum = S; });
   }
   // 7.25: elle gönderim. DB.run.man = { st: "scan" (aranıyor) | "pick" (oyuncu seçiyor) | "go" (gönderiliyor), on: seçilenler, t }
   const man = () => DB.run.man || null;
@@ -2106,7 +2108,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
             for (let q = 0, no = 1; q < T.length; q += 100, no++) {
               const C = T.slice(q, q + 100), hm = new Date().toTimeString().slice(0, 5).replace(":", ""), name = ("Betty " + tag + " " + hm + (no > 1 ? "-" + no : "") + " " + (v.name || did)).slice(0, 30).trim(); // saat adın içinde: eski liste kalmış olsa da isim çakışmaz
               lastSay = "📜 Yeni liste: " + name + " (" + C.length + " hedef)"; renderBubble(); mutate((d) => { if (d.run.job) d.run.job.t = now(); });
-              let nm = name; const r = await makeFarmList(did, nm, C[0].u, C[0].n, C).catch((e) => { if (!/unique|already exists/i.test(e.message)) throw e; nm = name.slice(0, 27) + " b" + rnd(1, 9).toString().slice(0, 1); return makeFarmList(did, nm, C[0].u, C[0].n, C); }); if (!r.added) { log("warn", "📜 " + name + ": oyun hiçbir hedefi kabul etmedi" + (r.err ? " (" + r.err + ")" : "")); if (!pl) throw new Error("vahalar listeye eklenemedi: " + r.err); continue; }
+              let nm = name; mutate((d) => { d.run.glMine = (d.run.glMine || []).concat([nm]).slice(-40); }); /* liste oluşurken sayfa kapanırsa kendi listesini yabancı sanmasın */ const r = await makeFarmList(did, nm, C[0].u, C[0].n, C).catch((e) => { if (!/unique|already exists/i.test(e.message)) throw e; nm = name.slice(0, 27) + " b" + rnd(1, 9).toString().slice(0, 1); mutate((d) => { d.run.glMine = (d.run.glMine || []).concat([nm]).slice(-40); }); return makeFarmList(did, nm, C[0].u, C[0].n, C); }); if (!r.added) { log("warn", "📜 " + name + ": oyun hiçbir hedefi kabul etmedi" + (r.err ? " (" + r.err + ")" : "")); if (!pl) throw new Error("vahalar listeye eklenemedi: " + r.err); continue; }
               if (r.failed && r.failed <= 15 && r.added > r.failed) mutate((d) => { const B = d.run.glBan = d.run.glBan || {}; for (const k in B) if (B[k] < now()) delete B[k]; for (const k of r.bad) B[k] = now() + 24 * 60 * MIN; }); // bir daha denenmez, Günlük'e yazılmaz
               else if (r.failed) log("info", "📜 " + name + ": " + r.failed + " hedefi oyun kabul etmedi (" + r.err + ")");
               L[nm] = { did, T: C.map((o) => [o.k, o.u, o.n]), pl, bad: r.bad || [] };
@@ -2946,6 +2948,25 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       if (n > old || again) { log("warn", "⭐ " + (up ? "Kahraman seviye atladı (" + h.level + ". seviye): " : "Kahramanın ") + n + " puan" + (up ? " seni bekliyor" : "ı dağıtılmayı bekliyor") + ". Oyunda kahraman resmine bas → Özellikler, puanı elinle ver"); tell("Betty: kahraman puanı", n + " puan seni bekliyor, oyuna girip elinle dağıt", "betty-puan"); beep(1); }
       else if (old && !n) log("ok", "⭐ Kahraman puanları dağıtılmış");
     }).catch(() => { /* sonra */ }).finally(() => { ptwBusy = false; });
+  }
+
+  // 7.39.2: kahraman çantasına yeni eşya gelince haber verir. Betty takmaz: hangisini takacağına oyuncu karar verir
+  const SLOTN = { helmet: "kask", leftHand: "sol el", rightHand: "silah", body: "zırh", horse: "at", shoes: "ayakkabı" };
+  let itBusy = false;
+  function itemWatch() {
+    const h = DB.run.hero; if (!h || itBusy || !DB.run.setupDone || now() - (DB.run.itAt || 0) < (h.home === true && !DB.run.itHome ? 10 : 60) * MIN) return;
+    itBusy = true; const home = h.home === true; mutate((d) => { d.run.itAt = now(); d.run.itHome = home; });
+    fetch("/api/v1/hero/v2/screen/inventory", { credentials: "same-origin", headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" } }).then((q) => q.json()).then((J) => {
+      const tx = (x) => clean(new DOMParser().parseFromString(String(x || ""), "text/html").body.textContent || "").trim(), at = (o) => tx(((o.attributes || [])[0] || {}).description);
+      if (!Array.isArray(J.itemsInventory)) return; const on = {}; for (const o of J.itemsEquipped || []) on[o.slot] = o;
+      const seen = DB.run.itSeen, S = {}, N = [];
+      for (const o of J.itemsInventory) { const g = !!SLOTN[o.slot], k = g ? "i" + o.id : o.slot === "bag" ? "t" + o.typeId : ""; if (!k) continue; S[k] = 1; if ((seen && !seen[k]) || (!seen && g && !on[o.slot])) N.push([o, g]); }
+      mutate((d) => { d.run.itSeen = S; });
+      for (const [o, g] of N.slice(0, 5)) {
+        const w = on[o.slot], t = g ? "Kahramana yeni eşya: " + tx(o.name) + " (" + SLOTN[o.slot] + ", " + at(o) + "). " + (w ? "Takılı olan: " + tx(w.name) + " (" + at(w) + ")" : "Bu yeri boş, takabilirsin") : "Çantaya yeni geldi: " + (o.amount > 1 ? o.amount + " " : "") + tx(o.name) + " (" + at(o) + ")";
+        log(g ? "warn" : "info", "🎁 " + t); if (g) tell("Betty: yeni eşya", t, "betty-esya");
+      }
+    }).catch(() => { /* sonra */ }).finally(() => { itBusy = false; });
   }
 
   // --- Maceralar
@@ -5100,7 +5121,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     try { const cp = readCP(); if (cp && (!DB.run.cp || DB.run.cp.now !== cp.now || DB.run.cp.need !== cp.need)) mutate((d) => { d.run.cp = Object.assign(cp, { t: now() }); }); } catch (e) { /* yok */ }
     try { autoSetup(); } catch (e) { /* yok */ }
     try { cpBarTick(); prepTick(); siteTick(); } catch (e) { /* yok */ }
-    try { if (!DB.run.mig7380) mutate((d) => { d.run.mig7380 = 1; d.cfg.ptsMode = "yok"; }); advWatch(); if (cfg().running) ptsWatch(); } catch (e) { /* yok */ }
+    try { if (!DB.run.mig7380) mutate((d) => { d.run.mig7380 = 1; d.cfg.ptsMode = "yok"; }); advWatch(); if (cfg().running) { ptsWatch(); itemWatch(); } } catch (e) { /* yok */ }
     const st = status();
     lastSay = st.text;
     if (/^Saatlik/.test(st.text) && now() - limLog > 30 * MIN) { limLog = now(); log("warn", "⏸ " + st.text); }
@@ -5160,7 +5181,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         lastSay = "İş: " + t.name;
         renderBubble();
         try { await t.run(); }
-        catch (e) { log("err", t.name + ": " + e.message); mutate((d) => { d.run.tf = d.run.tf || {}; d.run.tf[t.id] = now() + 3 * MIN; const J = d.run.job; if (J && J.type === t.id) { J.err = (J.err || 0) + 1; if (J.err >= 3) d.run.job = null; } }); }
+        catch (e) { const net = /failed to fetch|networkerror|load failed/i.test(e.message || ""); log(net ? "info" : "err", t.name + ": " + (net ? "internet bir an koptu, birazdan yeniden denenecek" : e.message)); mutate((d) => { d.run.tf = d.run.tf || {}; d.run.tf[t.id] = now() + 3 * MIN; const J = d.run.job; if (J && J.type === t.id) { J.err = (J.err || 0) + 1; if (J.err >= 3) d.run.job = null; } }); }
         finally { busy = false; workedTick = true; }
       }
     }
@@ -5318,7 +5339,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     panel.textContent = "";
     // başlık
     const head = el("div", "display:flex;align-items:center;gap:8px;padding:12px 14px;background:#111c33;border-bottom:1px solid #1e3a5f");
-    head.appendChild(el("div", "flex:1;font-weight:800;font-size:16px", "Betty " + VER));
+    head.appendChild(el("div", "flex:1;font-weight:800;font-size:16px", "Betty " + VER + (window.BettyApp && BettyApp.version ? " · uygulama " + BettyApp.version() : "")));
     head.appendChild(tap(el("div", "padding:6px 12px;border-radius:10px;background:#7f1d1d;color:#ffffff;font-weight:800", "✕"), () => { ui.open = false; render(); }));
     panel.appendChild(head);
     // sekmeler
