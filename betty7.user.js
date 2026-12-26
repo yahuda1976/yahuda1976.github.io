@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.48.4
+// @version      7.48.5
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.48.4";
+  const VER = "7.48.5";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1279,7 +1279,11 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // 7.44.3: köyün bütün asker sıraları 3 saatten uzun mu (o zaman asker için altın harcanmaz)
   const queuesFull = (v) => { const A = activeGoals(v).filter((g) => UNITS[g.u] && g.u < 9 && trainable(v, g)); return A.length > 0 && A.every((g) => qLeft(v, g.u) > QMAX); };
   const qLeft = (v, u) => Math.max(0, ((v.qEnd || {})[UNITS[u].b] || 0) - now());
-  const byQueue = (v) => (a, b) => (Math.abs(qLeft(v, a.u) - qLeft(v, b.u)) > 10 * MIN ? qLeft(v, a.u) - qLeft(v, b.u) : (a.u === v.lastU) - (b.u === v.lastU));
+  // 7.48.5 (kullanıcı 26.12): ÖNCE ATLI. Köyde 1500 atlı (Toytat + Heduan) olana kadar kaynak Ahır'a gider; Ahır sırası Kışla'dan 90 dk uzun olunca kılıçlıya da basılır
+  const CAVGOAL = 1500, isCav = (u) => u === 4 || u === 6;
+  const cavFirst = (v) => tribe() === 3 && unitCount(v, 4) + unitCount(v, 6) < CAVGOAL && activeGoals(v).some((g) => isCav(g.u) && trainable(v, g));
+  const qEff = (v, u) => qLeft(v, u) - (isCav(u) && cavFirst(v) ? 90 * MIN : 0);
+  const byQueue = (v) => (a, b) => (Math.abs(qEff(v, a.u) - qEff(v, b.u)) > 10 * MIN ? qEff(v, a.u) - qEff(v, b.u) : (a.u === v.lastU) - (b.u === v.lastU));
   function queueRead(did, u) {
     let m = 0; for (const t of $$("#build table")) for (const e of $$("td, .timer", t)) { const q = clean(e.textContent || "").trim().match(/^(\d+):(\d\d):(\d\d)$/); if (q) m = Math.max(m, (+q[1] * 3600 + +q[2] * 60 + +q[3]) * 1000); }
     const has = $$('#build input[name^="t"]').map((e) => +((e.getAttribute("name") || "").match(/^t(\d+)$/) || [])[1]).filter((n) => n > 0 && n < 9);
@@ -1370,8 +1374,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const o2 = activeGoals(V1).filter((x) => x.u !== 10 && UNITS[x.u].b !== U.b && trainable(V1, x)).sort(byQueue(V1))[0];
       if (o2) {
         const oq = qLeft(V1, o2.u), unread = rd[UNITS[o2.u].b] == null;
-        if (unread || mine - oq > 10 * MIN) {
-          log("info", "⏱️ " + (V1.name || j.did) + ": " + bname(U.b) + " sırası " + (mine ? dur(mine) : "boş") + ", " + bname(UNITS[o2.u].b) + (unread ? " saatine de bakılacak" : " " + (oq ? dur(oq) : "boş") + ": az olana basılacak"));
+        if ((unread && !(isCav(j.u) && cavFirst(V1) && mine < 90 * MIN)) || qEff(V1, j.u) - qEff(V1, o2.u) > 10 * MIN) {
+          log("info", "⏱️ " + (V1.name || j.did) + ": " + bname(U.b) + " sırası " + (mine ? dur(mine) : "boş") + ", " + bname(UNITS[o2.u].b) + (unread ? " saatine de bakılacak" : " " + (oq ? dur(oq) : "boş") + (isCav(o2.u) && cavFirst(V1) ? ": önce atlı basılacak" : ": az olana basılacak")));
           setJob({ type: "train", did: j.did, u: o2.u, step: "go", t: now(), n: 0, sw: (j.sw || 0) + 1 }); nav("/build.php?gid=" + altG(villageState(V1), UNITS[o2.u].b)); return;
         }
       }
