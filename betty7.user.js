@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.41.2
+// @version      7.42.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.41.2";
+  const VER = "7.42.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -153,7 +153,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     batchMin: 1, batchMax: 50, trainKeep: 0, trainMin: 3, trainMax: 8,
     rewOn: true, questOn: true, questMax: 5000, dq20: true, ointOn: true, bucketOn: true,
     smAuto: true, smMinTroops: 100, smMinFill: 70, orMin: 2, orLostH: 6,
-    evOn: true, evRes: true, evLead: 15, evHero: true,
+    evOn: true, evRes: true, evLead: 15, evHero: true, chOn: true, chAlly: false,
     orHunt: false, huntRatio: 50, invOn: true, invMinWait: 10,
     scOn: true, scMax: 19, scLoot: 60, scH: 8, scKeep: 12,
     gfOn: false, glOn: true, glEvery: 4, gfEvery: 15, gfSkipLost: true, gfLostH: 6,
@@ -1707,7 +1707,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const raidEvery = (did) => (idleOf(did) >= 20 ? Math.min(7, cfg().orEvery) : cfg().orEvery);
   // 7.30: Askeri Üs'sü olmayan (yeni) köyden yağma denenmez
   const hasRP = (did) => { const v = DB.villages[did] || {}; return v.slots && Object.keys(v.slots).length ? rawLv(v, 16) > 0 : Object.values(v.troops || {}).some((n) => n > 0); };
-  const raidReady = (did) => { const v = DB.villages[did]; return !!(v && v.raidOn && v.x != null && hasRP(did) && raidTargets(Object.assign({ did }, v), raidEvery(did)).length); };
+  const raidReady = (did) => { const v = DB.villages[did]; return !!(v && !chHold(did) && v.raidOn && v.x != null && hasRP(did) && raidTargets(Object.assign({ did }, v), raidEvery(did)).length); };
   // Hangi köyde asker çoksa önce o köy
   function pickRaidVillage() {
     let best = null, bn = -1;
@@ -3341,7 +3341,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     // Görmediği sayfa saldırıyı silemez: saldırı ancak varış saati geçince (ya da 15 dk görülmezse) düşer
     const A = {};
     for (const d in old) { const o = old[d]; if (o.arrive ? o.arrive + 60000 > now() : now() - (o.seen || 0) < 15 * MIN) A[d] = o; }
-    for (const d in P) A[d] = Object.assign({}, A[d] || {}, P[d], { seen: now(), arrive: P[d].arrive || (A[d] || {}).arrive || null });
+    for (const d in P) A[d] = Object.assign({}, A[d] || {}, P[d], { seen: now(), f0: A[d] && A[d].f0 && A[d].arrive && P[d].arrive && Math.abs(A[d].arrive - P[d].arrive) < 4000 ? A[d].f0 : now(), arrive: P[d].arrive || (A[d] || {}).arrive || null });
+    for (const d in A) if (A[d].arrive) chNote(d, [A[d].arrive], A[d].f0);
     if (Object.keys(P).some((d) => evNo(d) && P[d].arrive > now())) mutate((x) => { for (const d in P) if (P[d].arrive > now() && x.run.evNo) delete x.run.evNo[d]; });
     const fresh = Object.keys(P).filter((d) => !old[d]);
     for (const d in P) { const o = old[d]; if (o && o.arrive && P[d].arrive && P[d].arrive < o.arrive - 60000) log("err", "⚠️ YENİ DALGA: " + (P[d].name || (DB.villages[d] || {}).name || d) + " · daha erken varış " + clock(P[d].arrive)); }
@@ -3691,7 +3692,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       log("warn", "🛡️ " + nm + " köyüne de saldırı var (" + clock(waves[0]) + "), sıraya alındı" + (waves[0] < cur.cancelAt + 60000 ? ". İki saldırı çok yakın: Betty ikisine birden yetişemeyebilir, bu köyün askerini elle kaçır" : "")); if (waves[0] < cur.cancelAt + 60000 && cfg().atkSound) beep(6);
       goHome(); return;
     }
-    const P = evPlan(did, waves, cur);
+    const P = evPlan(did, waves, cur); chNote(did, waves);
     if (!P.to && cfg().evOn) log("warn", "🛡️ Askerleri kaçıracak ikinci köy yok, sadece kaynak kurtarılacak");
     setEV(P);
     log("err", "🛡️ " + nm + ": " + P.n + " dalga " + clock(P.first) + "–" + clock(P.last) + (P.noTroops ? " · askerleri kaçırmaya vakit yok, kaynak kurtarılıyor" : P.to && cfg().evOn ? " · askerler " + clock(P.sendAt) + "'de kaçacak, " + clock(P.cancelAt) + "'de dönecek" : "") + (P.rest.length ? " (sonraki " + P.rest.length + " dalga ayrıca)" : ""));
@@ -3753,8 +3754,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       if (late.length) log("warn", "🛡️ Saldırı anında eve dönen birlik var (" + late.slice(0, 4).map(clock).join(", ") + "), girer girmez yeniden çıkarılacak");
       return;
     }
-    for (let i = 0; i < 14 && now() < Math.min(E.last + 1500, t + 2500); i++) {
-      const n = await lateSend(E); if (n) { mark(n); log("ok", "🛡️ Eve yeni dönen " + n + " asker hemen geri çıkarıldı (" + clock(now()) + ")"); if (now() > t + 700) break; E = EV(); }
+    for (let i = 0; i < 26 && now() < Math.min(E.last + 1500, t + 3000); i++) {
+      const n = await lateSend(E); if (n) { mark(n); log("ok", "🛡️ Eve yeni dönen " + n + " asker hemen geri çıkarıldı (" + clock(now()) + ")"); if (now() > t + 2400) break; E = EV(); }
       await sleep(60);
     }
     mutate((d) => { d.run.evade.late = (d.run.evade.late || []).filter((x) => x > t); });
@@ -3906,6 +3907,122 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     goHome();
   }
   addTask({ id: "evscan", name: "Saldırı planı", navigates: true, enabled: () => false, due: evadePlanDue, run: evadeScanRun }); // 7.11.1: tick içinde, molalardan bağımsız
+
+  // ================================================================== 7.42: DÖNEN ORDU. Bize saldıran ordunun evine gireceği saniye hesaplanır, 2 saniye arkasından vurulur
+  const CHSP = { 1: [6, 5, 7, 16, 14, 10, 4, 3], 2: [7, 7, 6, 9, 10, 9, 4, 3], 3: [7, 6, 17, 19, 16, 13, 4, 3], 6: [7, 6, 7, 16, 15, 10, 4, 3], 7: [6, 6, 19, 16, 15, 14, 4, 3], 8: [6, 9, 8, 6, 16, 9, 4, 3], 9: [7, 7, 5, 9, 12, 9, 4, 3] };
+  const chWay = (sp, d) => Math.round((d / (sp * TSPD)) * 3600) * 1000; // oyun yolu tam saniyeye yuvarlıyor
+  const chAll = () => DB.run.chase || [];
+  const chSet = (id, f) => mutate((d) => { const c = (d.run.chase || []).find((x) => x.id === id); if (c) f(c); });
+  const chHold = (did) => chAll().some((c) => c.own === did && (c.st === "scout" || c.st === "wait" || c.st === "plan") && now() < c.fire + 60000);
+  function chNote(did, ts, f0) {
+    if (!cfg().chOn) return; const Q = DB.run.chT || [], add = ts.filter((t) => isFinite(t) && t > now() - 2000 && !Q.some((q) => q.did === did && Math.abs(q.t - t) < 4000)); if (!add.length) return;
+    mutate((d) => { d.run.chT = (d.run.chT || []).concat(add.map((t) => ({ did, t, f0: f0 || now() }))).slice(-60); });
+  }
+  const gNow = () => now() + gOff();
+  // Savunma raporu: kim, nereden, hangi askerle, tam saniyesi
+  function chParse(doc) {
+    const tx = (e) => clean(e.textContent || "").replace(/\s+/g, "").trim(), N = /^\d[\d.,]*$/, T = [];
+    for (const t of $$("table", doc)) { const R = $$("tr", t).filter((tr) => tr.closest("table") === t).map((tr) => $$("td", tr).filter((e) => e.closest("table") === t).map(tx)).filter((q) => q.length >= 10 && q.every((x) => N.test(x))).map((q) => q.map((x) => num(x) || 0)); if (R.length) T.push({ R, u: +((((($("img.unit, .unit", t) || { getAttribute: () => "" }).getAttribute("class")) || "").match(/\bu(\d+)\b/) || [])[1] || 0) }); }
+    const xy = (e) => { const id = +(e.getAttribute("href").match(/[?&]d=(\d+)/) || [])[1], row = Math.floor((id - 1) / WORLD); return { x: id - row * WORLD - 201, y: 200 - row }; }, L = $$('a[href*="d="]', doc).filter((a) => /(?:map|karte)[^?]*\?(?:[^#]*&)?d=\d+/.test(a.getAttribute("href") || "")), a = L[0]; if (!a || !T.length) return null;
+    const p = xy(a), B = a.parentElement, al = $$('a[href*="alliance"]', B).find((x) => clean(x.textContent || "").trim() && !/alliance\/0*$/.test(x.getAttribute("href") || "")), pl = $('a[href*="profile"]', B);
+    const m = clean((($("#build, #content, .contentContainer", doc) || doc.body || doc).textContent) || "").match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})\D{1,6}(\d{1,2}):(\d{2}):(\d{2})/); if (!m) return null;
+    const at = new Date((+m[3] < 100 ? 2000 : 0) + +m[3], +m[2] - 1, +m[1], +m[4], +m[5], +m[6]).getTime(); // oyun saati
+    const S = T[0].R[0], D = T[0].R[1] || [], X = T[0].R[2] || [];
+    return { x: p.x, y: p.y, us: L[1] ? xy(L[1]) : null, vn: clean(a.textContent || "").trim(), pl: pl ? clean(pl.textContent || "").trim() : "", al: al ? clean(al.textContent || "").trim() : "", tr: T[0].u ? Math.floor((T[0].u - 1) / 10) + 1 : 0, at, sent: S, left: S.map((n, i) => Math.max(0, n - (D[i] || 0))), odd: X.some((n) => n > 0) };
+  }
+  const chArmy = (tr, L) => { const nm = (TRIBES[tr] || {}).u || []; return L.map((n, i) => (n ? fmtN(n) + " " + (i === 10 ? "kahraman" : (nm[i] || {}).n || i + 1 + ". asker") : "")).filter(Boolean).join(", "); };
+  const chSay = (c, t, lv) => { log(lv || "warn", "🔁 " + (c.pl || "?") + " (" + c.x + "|" + c.y + "): " + t); };
+  function chRing(t) { try { if (window.Notification && Notification.permission === "granted") new Notification("Travian: dönen ordu", { body: t, tag: "betty-ch" }); } catch (e) { /* yok */ } }
+  async function chReports(kind) {
+    const doc = await fetchDoc("/report/" + kind), out = [];
+    for (const a of $$('a[href*="id="]', doc)) { const h = (a.getAttribute("href") || "").replace(/&amp;/g, "&"), m = h.match(/^(?:\/report)?\/?\?id=([^&]+)/), t = clean(a.textContent || "").replace(/\s+/g, " ").trim(); if (!m || !t) continue; const id = decodeURIComponent(m[1]).split("|")[0]; if (!out.some((o) => o.id === id)) out.push({ id, t, href: "/report?id=" + m[1] }); }
+    return out;
+  }
+  async function chLook() { // yeni savunma raporları
+    const seen = DB.run.chSeen || [], L = (await chReports("defensive")).slice(0, 8).filter((r) => !seen.includes(r.id)); let n = 0;
+    for (const r of L) {
+      const q = chParse(await fetchDoc(r.href)); await sleep(rnd(200, 500)); mutate((d) => { d.run.chSeen = (d.run.chSeen || []).concat([r.id]).slice(-80); }); if (!q || gNow() - q.at > 10 * MIN || Object.values(DB.villages).some((v) => v.x === q.x && v.y === q.y)) continue;
+      n++; await chJudge(Object.assign(q, { id: r.id })).catch((e) => log("warn", "🔁 Dönen ordu hesaplanamadı: " + e.message));
+    }
+    return n;
+  }
+  async function chJudge(c) {
+    const army = chArmy(c.tr, c.left), sp = CHSP[c.tr], v0 = Object.values(DB.villages).filter((v) => v.x != null); if (!c.left.some((n) => n > 0)) return;
+    // hangi köyümüze geldi: raporun saniyesi, beklenen varışla eşleşir
+    const Q = (DB.run.chT || []).filter((q) => Math.abs(q.t + gOff() - c.at) < 5000), our = c.us && Object.keys(DB.villages).find((k) => DB.villages[k].x === c.us.x && DB.villages[k].y === c.us.y), q = Q.find((z) => z.did === our) || (our ? {} : Q[0]), to = DB.villages[our || (q && q.did)]; const no = (why) => { chSay(c, army + " · vurulmayacak: " + why, "info"); };
+    if (!to || to.x == null) return no("hangi köyümüze geldiği anlaşılmadı");
+    const d = dist(c, to), slow = sp ? Math.min(...c.left.slice(0, 8).map((n, i) => (n > 0 ? sp[i] : Infinity))) : 0;
+    if (!sp || c.left[8] || c.left[9] || !isFinite(slow)) return no("askerlerinin hızı kesin bilinmiyor");
+    const way = chWay(slow, d), home = c.at + way, left = home - gNow();
+    chSay(c, army + " evine dönüyor, varışı " + gclock(home - gOff()) + " (oyun saati)" + (c.left[10] || d > 20 ? " civarı" : ""), "info");
+    if (c.left[10]) return no("yanında kahraman var, harita takılıysa daha erken döner");
+    if (c.odd) return no("raporda tuzak satırı var, dönen sayı kesin değil");
+    if (d > 20) return no("20 kareden uzak, Turnuva Alanı yolunu kısaltıyor olabilir");
+    if (q.f0 && q.t - q.f0 > way + 5000) return no("gelişi hesaptan uzun sürmüş, dönüş saniyesi kesin değil");
+    if (c.al && !cfg().chAlly) { chRing(c.pl + " ordusu " + gclock(home - gOff()) + "'de evinde (oyun saati). Birliği var, vurulmadı."); return no("[" + c.al + "] birliğinin üyesi, arkadaşlarıyla geri gelebilir"); }
+    if (truceHit(home - gOff())) return no("ateşkes var");
+    // hangi köyden, hangi askerle yetişilir
+    const back = DB.activeDid, O = []; let sc = null; const su = scU();
+    try {
+      for (const did in DB.villages) {
+        const v = DB.villages[did]; if (v.x == null || !hasRP(did)) continue; const dv = dist(c, v), f = sendFormOf(await fetchDoc("/build.php?gid=16&tt=2" + (did !== "tek" ? "&newdid=" + did : "")), did); await sleep(rnd(200, 400)); if (!f) continue;
+        const sh = homeOf($('input[name="troop[t' + su + ']"]', f)), st = now() + travelMin(su, dv) * MIN; if (sh > 0 && (!sc || st < sc.t)) sc = { did, n: Math.min(5, sh), t: st };
+        for (let u = 1; u <= 6; u++) { if (!raidOk(u)) continue; const w = travelMin(u, dv) * MIN, fire = home + 2000 - gOff() - w; let n = homeOf($('input[name="troop[t' + u + ']"]', f)); for (const g of DB.run.raidLog || []) if (g.did === did && g.u === u && now() - g.t < 2.2 * travelMin(u, dist(g, v)) * MIN) n += g.n; O.push({ did, u, w, fire, n, pw: n * ustat(u).a }); }
+      }
+    } finally { if (back && back !== "tek") try { await fetch("/dorf1.php?newdid=" + back, { credentials: "same-origin", cache: "no-store" }); } catch (e) { /* yok */ } }
+    const need0 = scPower([{ t: c.tr, r: c.left }]), ok = O.filter((o) => o.fire - now() > 100000).sort((a, b) => b.pw - a.pw)[0];
+    if (!ok) return no("askerlerimiz o saniyeye yetişemiyor (onlar da hızlı)");
+    if (ok.pw < 2 * need0) return no("güvenli vurmak için en az " + fmtN(Math.ceil((2 * need0) / ustat(ok.u).a)) + " " + uName(ok.u) + " lazım, o kadar yok");
+    if (!sc) return no("evde gözcü yok, köyünde kaç asker beklediği bilinmiyor");
+    if (sc.t + 40000 > ok.fire - 100000) return no("gözcü yetişemiyor, köyünde kaç asker beklediği bilinmiyor");
+    const rec = { id: c.id, x: c.x, y: c.y, pl: c.pl, vn: c.vn, tr: c.tr, left: c.left, home, own: ok.did, u: ok.u, w: ok.w, est: ok.n, fire: ok.fire, sc, st: "scout", next: sc.t + 20000, cr: now() };
+    const f = sendFormOf(await fetchDoc("/build.php?gid=16&tt=2" + (sc.did !== "tek" ? "&newdid=" + sc.did : "")), sc.did), P = f ? await atkPrepare({ x: c.x, y: c.y, waves: [{ tr: { [su]: sc.n }, ev: 3 }] }, f) : { error: "asker formu yok" }, X = P.error ? null : await postDoc(P.waves[0].action, P.waves[0].body);
+    if (back && back !== "tek") try { await fetch("/dorf1.php?newdid=" + back, { credentials: "same-origin", cache: "no-store" }); } catch (e) { /* yok */ }
+    if (!X || !X.ok) return no("gözcü gönderilemedi" + (P.error ? " (" + P.error + ")" : ""));
+    if (P.travels[0]) { rec.sc.t = now() + P.travels[0]; rec.next = rec.sc.t + 20000; }
+    mutate((d2) => { d2.run.chase = (d2.run.chase || []).filter((x) => now() - x.cr < 86400000).concat([rec]).slice(-20); });
+    chSay(c, sc.n + " gözcü köyüne bakmaya gitti. Uygunsa " + gclock(home + 2000 - gOff()) + "'de, ordu girdikten 2 saniye sonra vurulacak. " + ((DB.villages[ok.did] || {}).name || ok.did) + " askerleri o zamana kadar yağmaya çıkmıyor", "ok");
+  }
+  async function chScout(c) {
+    const stop = (why) => { chSet(c.id, (x) => { x.st = "off"; }); chSay(c, "vurulmayacak: " + why); };
+    const L = (await chReports("scouting")).slice(0, 5); let I = null;
+    for (const r of L) { const q = await reportInfo(r.href); if (q.k === c.x + "|" + c.y) { I = q; break; } await sleep(300); }
+    if (!I) { if (now() < c.sc.t + 60000 && c.fire - now() > 150000) { chSet(c.id, (x) => { x.next = now() + 15000; }); return; } return stop("gözcü raporu gelmedi"); }
+    if (I.def == null) return stop("gözcüler köyün askerini göremedi");
+    const need = scPower((I.df || []).concat([{ t: c.tr, r: c.left }])), nm = Math.ceil((2 * need) / ustat(c.u).a);
+    chSet(c.id, (x) => { x.st = "wait"; x.nm = nm; x.def = I.def; x.next = Math.max(now(), c.fire - 170000); });
+    if (nm > (c.est || 0)) return stop("köyünde " + fmtN(I.def) + " asker bekliyor, güvenli vurmak için " + fmtN(nm) + " " + uName(c.u) + " lazım, bizde ~" + fmtN(c.est || 0) + " var");
+    if ((DB.run.chOk || 0) < 3 && nm > 150) { chRing(c.pl + " ordusu " + gclock(c.home - gOff()) + "'de evinde, " + nm + " asker lazım. İlk denemeler küçük tutuluyor"); return stop("ilk 3 deneme en çok 150 askerle, bu iş " + fmtN(nm) + " istiyor"); }
+    chSay(c, "köyünde şu an " + fmtN(I.def) + " asker var. Ordusu da girince güvenli vurmak için en az " + fmtN(nm) + " " + uName(c.u) + " lazım", "info");
+  }
+  async function chPlan(c) {
+    const stop = (why) => { chSet(c.id, (x) => { x.st = "off"; }); chSay(c, "vurulmayacak: " + why); };
+    const back = DB.activeDid, f = sendFormOf(await fetchDoc("/build.php?gid=16&tt=2" + (c.own !== "tek" ? "&newdid=" + c.own : "")), c.own), have = f ? homeOf($('input[name="troop[t' + c.u + ']"]', f)) : 0;
+    if (back && back !== "tek" && back !== c.own) try { await fetch("/dorf1.php?newdid=" + back, { credentials: "same-origin", cache: "no-store" }); } catch (e) { /* yok */ }
+    if (have < c.nm) return stop("evde " + fmtN(have) + " " + uName(c.u) + " var, " + fmtN(c.nm) + " lazım");
+    if ((DB.run.chOk || 0) < 3 && c.nm > 150) { chRing("Dönen ordu için " + c.nm + " asker lazım, ilk denemeler küçük tutuluyor"); return stop("ilk 3 deneme en çok 150 askerle, bu iş " + fmtN(c.nm) + " istiyor"); }
+    const n = Math.min(have, Math.ceil(c.nm * 1.5), (DB.run.chOk || 0) < 3 ? 150 : Infinity), tg = c.home + 2000, id = "c" + now();
+    mutate((d) => { d.run.atk = (d.run.atk || []).concat([{ id, chase: 1, did: c.own, x: c.x, y: c.y, mode: "land", tg, time: gclock(tg - gOff()), tgOff: gOff(), travel: c.w, waves: [{ tr: { [c.u]: n }, hero: false, c1: "", c2: "", ev: 3 }], status: "new", created: now(), note: "Dönen orduya" }]); });
+    chSet(c.id, (x) => { x.st = "plan"; x.plan = id; x.n = n; x.next = tg - gOff() + 12000; });
+    chSay(c, n + " " + uName(c.u) + " hazır, " + gclock(tg - gOff()) + "'de vuracak (ordu " + gclock(c.home - gOff()) + "'de evinde)", "ok");
+  }
+  async function chEnd(c) {
+    const p = atkPlans().find((x) => x.id === c.plan); chSet(c.id, (x) => { x.st = "done"; });
+    if (!p || p.status !== "sent") return chSay(c, "saldırı çıkmadı" + (p && p.note ? " (" + p.note + ")" : ""));
+    const r = tileRows((await tileGet(c.x, c.y)) || document.createElement("div"))[0]; if (!p.miss) mutate((d) => { d.run.chOk = (d.run.chOk || 0) + 1; });
+    chSay(c, !r ? "vuruldu, rapor okunamadı" : (r.ic === 1 ? "✅ kayıpsız vuruldu" : r.ic === 2 ? "✅ vuruldu, kaybımız var" : "❌ kaybettik") + (r.total ? " · " + fmtN(r.total) + " kaynak geldi" : ""), r && r.ic === 3 ? "err" : "ok"); chRing("Dönen orduya vuruldu, sonucu Günlük'te");
+  }
+  const chLive = () => chAll().filter((c) => c.st === "scout" || c.st === "wait" || c.st === "plan");
+  function chDue() {
+    if (!cfg().chOn) return Infinity; let s = Infinity;
+    for (const q of DB.run.chT || []) if (!q.ok) s = Math.min(s, q.t + 4000 + (q.c || 0) * 8000); for (const c of chLive()) s = Math.min(s, c.next); return s;
+  }
+  async function chRun() {
+    const c = chLive().filter((x) => x.next <= now()).sort((a, b) => a.fire - b.fire)[0]; // başlamış iş önce: saniyesi var
+    if (c) { chSet(c.id, (x) => { x.next = now() + 20000; }); if (c.st === "scout") await chScout(c); else if (c.st === "wait") await chPlan(c); else await chEnd(c); return; }
+    const T = (DB.run.chT || []).filter((q) => !q.ok && now() >= q.t + 4000 + (q.c || 0) * 8000); if (!T.length) return;
+    const n = await chLook().catch((e) => { log("warn", "🔁 Savunma raporları okunamadı: " + e.message); return 0; }); mutate((d) => { for (const q of d.run.chT || []) if (T.some((t) => t.did === q.did && t.t === q.t)) { q.c = (q.c || 0) + 1; if (n || q.c >= 3) q.ok = 1; } d.run.chT = (d.run.chT || []).filter((q) => !q.ok || now() - q.t < 15 * MIN); });
+  }
 
   // ================================================================== ALTIN (isteğe bağlı, varsayılan kapalı)
   function gday() {
@@ -5308,6 +5425,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     }
     const EVx = DB.run.evade;
     const evBusy = evPlanning || (EVx && !EVx.done && now() > EVx.first - 180000);
+    // 7.42: dönen ordu hesabı molaları ve sırayı beklemez (yarım iş varsa en çok 1 dakika bekler)
+    try { const cd = chDue(); if (!busy && !evBusy && !atkBusy && cfg().running && haveLockCached && !cfg().observer && !netDown && cd <= now() && (!DB.run.job || now() - cd > MIN)) { busy = true; lastSay = "🔁 Dönen ordu hesaplanıyor"; renderBubble(); try { await chRun(); } finally { busy = false; } } } catch (e) { log("err", "🔁 Dönen ordu: " + e.message); }
     // 7.11.5: saldırı geçene kadar diğer bütün işler bekler, sonra kaldığı yerden devam
     const hold = atkHold();
     if (hold && !DB.run.holdOn) { mutate((d) => { d.run.holdOn = now(); }); log("warn", "⏸ Saldırı geçene kadar diğer işler durduruldu"); }
@@ -5962,6 +6081,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     ["kacis", "🛡️", "Saldırı bekçisi ve kaçış", [
       ["atkOn", "Gelen saldırıları kontrol et ve uyar", "bool", "45–80 saniyede bir bütün köylere bakar. Molada da çalışır."],
       ["atkSound", "Saldırı gelince ses ve titreşim", "bool"],
+      ["chOn", "🔁 Bize saldıran ordu evine dönerken arkasından vur", "bool", "Dönüş saniyesi kesin hesaplanıyorsa ve gözcü köyde az asker gördüyse, ordu eve girdikten 2 saniye sonra vurulur. Emin değilse sadece haber verir. İlk 3 vuruş en çok 150 askerle."],
+      ["chAlly", "Saldıran bir birliğin üyesiyse de vur", "bool", "Kapalıysa sadece haber verir: birliği arkadaşlarıyla geri gelebilir."],
       ["evOn", "Saldırıda askerleri diğer köye kaçır", "bool", "Askerler kendi köyüne takviye gider, saldırı geçince geri çağrılır."],
       ["evRes", "Saldırıda kaynakları kurtar", "bool", "Önce 4 kaynak tüccarla diğer köye gider. Sığmayan kısım eğitime yatırılır, saldırı geçince iptal edilir."],
       ["evHero", "Saldırıda kahramanı da kaçır", "bool"],
