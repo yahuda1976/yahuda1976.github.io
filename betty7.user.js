@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.48.0
+// @version      7.48.1
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.48.0";
+  const VER = "7.48.1";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1701,7 +1701,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const defOf = (k) => { const q = (OAS.defs || {})[k]; return q && now() - q[2] < 7 * 1440 * MIN ? q : null; };
   // 7.47 (kullanıcı 26.12): gözcü içerideki malı gördüyse asker sayısı o mala göre: 6 saat geçerli
   const crLeft = (o) => (o && o.cr && o.cr.loot > 0 && now() - o.cr.t < 6 * 60 * MIN && (!o.hit || o.hit.at < o.cr.t || o.hit.m) ? (o.cr.left != null ? o.cr.left : o.cr.loot) : 0);
-  const safe0 = (k, u) => { const q = defOf(k), a = (ustat(u) || {}).a; return !q ? 0 : !a ? Infinity : Math.max(cfg().orMin, Math.ceil(4 * Math.pow((q[0] * 1.08 * (q[1] || 1)) / a, 3))); };
+  const safe0 = (k, u) => { const q = defOf(k), a = (ustat(u) || {}).a; const h = !q ? 0 : !a ? Infinity : Math.max(cfg().orMin, Math.ceil(4 * Math.pow((q[0] * 1.08 * (q[1] || 1)) / a, 3))), g = q && q[3] && q[3][u]; return g ? Math.min(h, g) : h; }; // 7.48.1: q[3] = gerçek seferde kayıpsız dönen en az asker (formülden önemli)
   // Surdan 1-2 ölü, gelecek malın yanında küçükse "hiç kayıpsız" sayıyı bekleme (ölenin bedeli malın en çok %30'u)
   const safeN = (k, u) => {
     const b = safe0(k, u), g = b > 12 && isFinite(b) ? crLeft(OAS.list[k]) : 0; if (g < 900) return b;
@@ -1943,8 +1943,12 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const inFast = () => { const S = USPD[tribe()] || USPD[3]; let b = 0; for (let u = 1; u <= 6; u++) if (raidOk(u) && !ustat(u).inf && (!b || S[u - 1] > S[b - 1])) b = u; return b || 1; };
   // İki sefer arası: en az asker dolu dönecek kadar mal birikince. Zengin köye 5 dakikada bir, boş köye 3 saatte bir (evde asker yatıyorsa saatte bir)
   function inGap(o, idle, pe) {
+    if (o.cr && o.cr.left == null && crLeft(o) >= 900) return 5; // 7.48.1: gözcü yeni ve çok mal gördü: bekleme süresi dolmadan gidilir (ilk sefer dönmeden ikincisi çıkmaz)
     if (!o.hit) return o.loot != null && o.loot < 15 ? Math.max(60, pe) : pe; if (o.hit.m) return 5;
-    const want = Math.max(2, cfg().orMin) * ((ustat(inFast()) || {}).p || 50) * (idle >= 60 ? 0.5 : 0.9); return Math.max(5, Math.min(idle >= 60 ? 60 : 180, (want / Math.max(1, rtOf(o))) * 60));
+    const want = Math.max(2, cfg().orMin) * ((ustat(inFast()) || {}).p || 50) * (idle >= 60 ? 0.5 : 0.9);
+    // 7.48.1: surlu köye kalabalık gitmek gerekiyor: o kalabalığın yarısı (evde asker yatıyorsa dörtte biri) dolacak kadar mal birikmeden gidilmez, en çok 6 saat
+    const uf = inFast(), k = o.x + "|" + o.y, sn = defOf(k) ? safeN(k, uf) : 0; if (sn > 12 && isFinite(sn)) { const w = sn * ((ustat(uf) || {}).p || 50) * (idle >= 60 ? 0.25 : 0.5); if (w > want) return Math.max(5, Math.min(360, (w / Math.max(1, rtOf(o))) * 60)); }
+    return Math.max(5, Math.min(idle >= 60 ? 60 : 180, (want / Math.max(1, rtOf(o))) * 60));
   }
   // Asker başına dakikada kazanç: sıra buna göre. Bilinmeyen hedef yarı dolu sayılır, denenince gerçeği öğrenilir
   function raidEff(o) {
@@ -1984,13 +1988,17 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const wait = (h, t) => { L.pause = now() + h * 60 * MIN; log("warn", "🏹 (" + k + ") " + t); return true; };
       if (L.kind !== "inact") return wait(24, "vahada hayvan çıkmış, asker kaybı: 24 saat gidilmeyecek");
       if (r.def > 0) { L.allLost = now(); return scReady() ? wait(c.scH, "köyde " + r.def + " savunma askeri var, asker gitmeden önce gözcü bakacak") : wait(48, "köyde " + r.def + " savunma askeri var, 2 gün gidilmeyecek"); }
-      if (r.D > 0) { const old = defOf(k), re = !!old && n >= safeN(k, u); defSet(k, r.D, re); L.wallN = 0; L.lossN = 0; L.loot = r.total; delete L.nNext[did]; log("info", "🧱 (" + k + ") " + (r.def === 0 ? "köyde asker yok, " : "") + "sur/köşk savunması " + r.D + ": " + n + " gidenden " + (r.dead || "birkaç") + " öldü. Kayıpsız gitmek için " + needText(k) + " lazım, bir dahaki sefere o kadar gidecek"); return false; }
+      if (r.D > 0) { const old = defOf(k); if (old) old[3] = null; const re = !!old && n >= safeN(k, u); defSet(k, r.D, re); L.wallN = 0; L.lossN = 0; L.loot = r.total; delete L.nNext[did]; log("info", "🧱 (" + k + ") " + (r.def === 0 ? "köyde asker yok, " : "") + "sur/köşk savunması " + r.D + ": " + n + " gidenden " + (r.dead || "birkaç") + " öldü. Kayıpsız gitmek için " + needText(k) + " lazım, bir dahaki sefere o kadar gidecek"); return false; }
       L.lossN = (L.lossN || 0) + 1; L.wallN = Math.max(L.wallN || 0, Math.max(n, firstN(L)) * 2);
       if (r.ic === 3) L.allLost = now();
       if (r.ic === 3 && scReady()) return wait(c.scH, "gidenlerin hepsi öldü: asker gitmeden önce gözcü bakacak");
       if (r.ic === 3) return L.lossN >= 2 ? wait(72, "gidenlerin hepsi yine öldü, 3 gün gidilmeyecek") : wait(c.orLostH, "gidenlerin hepsi öldü. " + c.orLostH + " saat sonra " + L.wallN + " askerle bir kere daha denenecek");
       if (L.wallN > 20) return wait(72, "10'dan çok askerle bile kayıp var, 3 gün gidilmeyecek");
       log("info", "🧱 (" + k + ") " + (r.def === 0 ? "köyde asker yok ama " : "") + n + " askerden ölen oldu (sur ya da çit olabilir): bir dahaki sefere " + L.wallN + " asker"); L.loot = r.total; return false;
+    }
+    if (L.kind === "inact" && r.ic === 1 && r.cap && defOf(k)) { // 7.48.1: surlu köyden kayıpsız dönüldüyse o sayı artık yeterli sayılır
+      const q = defOf(k), m = Math.round(r.cap / Math.max(1, (ustat(u) || {}).p || 50)), b = safe0(k, u);
+      if (m >= c.orMin && m < b) { q[3] = Object.assign({}, q[3], { [u]: m }); log("ok", "🧱 (" + k + ") " + m + " " + uName(u) + " kayıpsız döndü: buraya artık " + b + " değil " + m + " yetiyor"); }
     }
     if (L.wallN && n >= L.wallN && L.lossN) { L.lossN = 0; log("ok", "🧱 (" + k + ") " + n + " askerle kayıp yok: buraya artık en az " + L.wallN + " asker gidecek"); }
     { // 7.45.6: asker azken istenenden az gidip yine DOLU dönen sefer sayıyı geri düşürmez: 56 istenip 7 gittiyse sıradaki yine 56 (eskiden 7 → 14 → 28 diye baştan başlıyordu)
