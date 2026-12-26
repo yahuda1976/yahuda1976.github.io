@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.47.0
+// @version      7.47.1
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.47.0";
+  const VER = "7.47.1";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -155,7 +155,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     smAuto: true, smMinTroops: 100, smMinFill: 70, orMin: 2, orLostH: 6,
     evOn: true, evRes: true, evLead: 15, evHero: true, chOn: true, chAlly: false,
     orHunt: false, huntRatio: 50, invOn: true, invMinWait: 10,
-    scOn: true, scMax: 19, scLoot: 60, scH: 8, scKeep: 12,
+    scOn: true, scMax: 25, scLoot: 60, scH: 8, scKeep: 12,
     gfOn: false, glOn: true, glEvery: 4, gfEvery: 15, gfSkipLost: true, gfLostH: 6,
     orOn: true, oMaxMin: 20, orRadius: 30, orUnit: 0, orEmpty: 3, orMaxSend: 9999, orMaxLoss: 5, orEvery: 10, orScanH: 6, orFillAll: false,
     shipOn: true, shipKeep: 30, shipMin: 1000, shipEvery: 30, settleOn: true, findR: 30, celAuto: true, prepOn: true, prepAuto: true, prepH: 24,
@@ -211,6 +211,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (!DB.run.mig7163) { DB.cfg.inMaxPop = 0; DB.run.inaForce = 1; DB.run.mig7163 = 1; save(); }
   if (!DB.run.mig7168) { DB.run.inaForce = 1; DB.run.mig7168 = 1; save(); }
   if (!DB.run.mig7169) { DB.cfg.gfOn = false; DB.run.mig7169 = 1; save(); }
+  if (!DB.run.mig7471) { DB.cfg.scMax = 25; DB.run.mig7471 = 1; save(); } // 7.47.1 (kullanıcı 26.12): 25'ten fazla savunmalı köye saldırılmaz
   if (!DB.run.mig7240) { const q = DB.cfg; if (q.glEvery == null || q.glEvery > 4) q.glEvery = 4; if (q.gfEvery == null || q.gfEvery > 15) q.gfEvery = 15; if (q.orEvery == null || q.orEvery > 10) q.orEvery = 10; DB.run.glNext = 0; for (const id in DB.villages) DB.villages[id].raidNext = 0; DB.run.mig7240 = 1; save(); }
   if (!DB.run.mig7170) { DB.run.glBad = 0; DB.run.glNext = 0; DB.run.inaForce = 1; DB.run.mig7170 = 1; save(); }
   const cfg = () => Object.assign({}, DEF, DB.cfg);
