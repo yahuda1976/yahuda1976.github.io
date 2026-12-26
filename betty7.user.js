@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.44.2
+// @version      7.44.3
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.44.2";
+  const VER = "7.44.3";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1259,6 +1259,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const trainable = (v, g) => !(g.u === 4 && haeduanOn(v)) && (!reqMissing(v, g.u).length || (g.u < 9 && ((v.resOk || {})[g.u] || mayKnow(v, g.u)))) && !bldMissing(v, g.u) && !(v.needRes && v.needRes[g.u]) && !((v.resWait || {})[g.u] > now());
   // 7.31: kuyruğu daha kısa olan binadan basılır, böylece ne Kışla ne Ahır boş kalır
   const QMAX = 180 * MIN;
+  // 7.44.3: köyün bütün asker sıraları 3 saatten uzun mu (o zaman asker için altın harcanmaz)
+  const queuesFull = (v) => { const A = activeGoals(v).filter((g) => UNITS[g.u] && g.u < 9 && trainable(v, g)); return A.length > 0 && A.every((g) => qLeft(v, g.u) > QMAX); };
   const qLeft = (v, u) => Math.max(0, ((v.qEnd || {})[UNITS[u].b] || 0) - now());
   const byQueue = (v) => (a, b) => (Math.abs(qLeft(v, a.u) - qLeft(v, b.u)) > 10 * MIN ? qLeft(v, a.u) - qLeft(v, b.u) : (a.u === v.lastU) - (b.u === v.lastU));
   function queueRead(did, u) {
@@ -1347,10 +1349,13 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         }
       }
     }
+    let rsv = [0, 0, 0, 0];
     // 7.44.1: sıra uzunsa yeni verilen asker en sona girer, kaynak saatlerce boşa bağlanır. 3 saatten uzun sıraya eklenmez; 90 dakikadan uzunsa önce ordu binası
     if (j.u !== 10 && !j.sc) {
       const V3 = DB.villages[j.did], ql = qLeft(V3, j.u), nb = ql > 90 * MIN && cfg().buildOn && planOf(V3) !== "kapali" ? armyNeeds(V3, villageState(V3), !!V3.capital)[0] : null, save = nb && !affordable(costOf(nb.gid, nb.to).map((x) => x * 2.5), V3.stock);
-      if (ql > QMAX || save) { vset(j.did, (o) => { o.trainNext = now() + Math.max(2 * MIN, Math.min(15 * MIN, ql - 80 * MIN)); o.trainNote = bname(U.b) + " sırası " + dur(ql) + " dolu, kaynak " + (nb ? tName(nb) : "binalar") + " için birikiyor"; o.buildNext = Math.min(o.buildNext || 0, now() + MIN); }); setJob(null); goHome(); return; }
+      const S4 = readStock(document, true), over = !!S4 && [0, 1, 2].some((i) => S4.res[i] >= S4.wh * 0.85); // depo taşacaksa sıraya yine de basılır, ama bina parası ayrılır
+      if (over && (ql > QMAX || save) && nb) rsv = costOf(nb.gid, nb.to);
+      if (!over && (ql > QMAX || save)) { vset(j.did, (o) => { o.trainNext = now() + Math.max(2 * MIN, Math.min(15 * MIN, ql - 80 * MIN)); o.trainNote = bname(U.b) + " sırası " + dur(ql) + " dolu, kaynak " + (nb ? tName(nb) : "binalar") + " için birikiyor"; o.buildNext = Math.min(o.buildNext || 0, now() + MIN); }); setJob(null); goHome(); return; }
     }
     let inp = $('input[name="t' + j.u + '"]');
     if (!inp && j.u === 10 && !j.tab) { // Köşk/Saray: eğitim ayrı sekmede
@@ -1371,7 +1376,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const s = readStock(document, true);
     const keep = j.u === 10 ? 0 : Math.max(0, Math.min(90, cfg().trainKeep)) / 100;
     const cap = s ? [s.wh, s.wh, s.wh, s.gr] : [0, 0, 0, 0];
-    const can = !s ? 0 : U.c ? Math.min.apply(null, U.c.map((c, i) => Math.floor(Math.max(0, s.res[i] - keep * cap[i]) / c))) : pageMax(inp);
+    const can = !s ? 0 : U.c ? Math.min.apply(null, U.c.map((c, i) => Math.floor(Math.max(0, s.res[i] - Math.max(keep * cap[i], rsv[i])) / c))) : pageMax(inp);
     const g = goals(v).find((x) => x.u === j.u && goalOn(v, x));
     let left = g && g.n ? g.n - (g.done || 0) : 1e9;
     if (g && g.ratio) left = Math.min(left, Math.max(1, Math.floor(unitCount(v, g.ratio.of) / Math.max(1, g.ratio.per)) - unitCount(v, g.u)));
@@ -5456,7 +5461,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const tot = s.res.reduce((a, b) => a + b, 0);
       const isHub = did === c.hubDid, npcHere = c.npcOn && (!c.npcHub || isHub);
       // 7.12.2: merkezde asker basmayı tek bir kaynak engelliyorsa (ör. kil bitti, tahıl bol) taşmayı beklemeden dengele
-      const hubStuck = npcHere && isHub && activeGoals(v).length > 0 && lo < 0.12 && tot >= (s.wh * 3 + s.gr) * 0.35;
+      const hubStuck = npcHere && isHub && !queuesFull(v) && activeGoals(v).length > 0 && lo < 0.12 && tot >= (s.wh * 3 + s.gr) * 0.35;
       if (fr[hi] < c.ofFill / 100 && !hubStuck) continue;
       if (lo > 0.5) continue; // hepsi doluysa normal harcama yeter
       if (npcHere && gday().npc < c.npcMaxPerDay && npcPlaces(v).length && !((v.npcNext || 0) > now())) {
