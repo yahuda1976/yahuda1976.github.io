@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.41.1
+// @version      7.41.2
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.41.1";
+  const VER = "7.41.2";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -953,9 +953,22 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     return t.slice(0, 90);
   }
   // Kahraman heybesinden eksik kaynağı tamamla (oyunun kendi "doldur" bağlantısı)
-  async function heyFill(scope) {
+  // 7.41.2: heybedeki kaynak (odun, tuğla, demir, tahıl). Okunamazsa null
+  async function heyBag() {
+    try { const q = await fetch("/api/v1/hero/v2/screen/inventory", { credentials: "same-origin" }); if (!q.ok) return null; const J = await q.json(); if (!Array.isArray(J.itemsInventory)) return null; const b = [0, 0, 0, 0]; for (const o of J.itemsInventory) if (o.typeId >= 145 && o.typeId <= 148) b[o.typeId - 145] += +o.amount || 0; return b; } catch (e) { return null; }
+  }
+  async function heyFill(scope, gid, to) {
     if (!cfg().invOn || (DB.run.invEmptyUntil || 0) > now()) return false;
     const fu = $(".resource.transfer.fillUp, [class*='fillUp']", scope || document); if (!fu) return false;
+    // eksiğin tamamı heybede yoksa hiç dokunma: yarım doldurunca bina yine başlamıyor, kaynak köyde boşa duruyordu
+    const c = gid ? costOf(gid, to || 1) : null, st = c ? readStock(document, true) : null;
+    if (c && st && st.res) {
+      const bag = await heyBag(), miss = c.map((x, i) => Math.max(0, x - Math.max(0, st.res[i] || 0)));
+      if (bag && miss.some((m, i) => m > bag[i])) {
+        if (now() - (DB.run.heySay || 0) > 60 * MIN) { mutate((d) => { d.run.heySay = now(); }); log("info", "🎒 " + bname(gid) + " için eksik " + miss.map((m, i) => (m > bag[i] ? fmtN(m) + " " + RES_TR[i].toLowerCase() + " (heybede " + fmtN(bag[i]) + ")" : "")).filter(Boolean).join(", ") + ": heybe yetmiyor, boşuna çekilmedi"); }
+        return false;
+      }
+    }
     fu.click();
     let dlg = null; for (let i = 0; i < 12 && !dlg; i++) { await sleep(400); dlg = $("div.resourceTransferDialog"); }
     if (!dlg) return false;
@@ -1092,7 +1105,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         }
         if (P.lv >= j.to) { setJob(null); vset(did, (o) => { o.buildNext = now() + rnd(5000, 15000); }); goHome(); return; }
         const bt = upgradeButton();
-        if (!bt && !j.filled && (await heyFill($("#contract") || document))) { mutate((d) => { d.run.job.filled = 1; d.run.job.t = now(); }); return; }
+        if (!bt && !j.filled && (await heyFill($("#contract") || document, j.gid, j.to))) { mutate((d) => { d.run.job.filled = 1; d.run.job.t = now(); }); return; }
         // Sekmeli binalar (Askeri Üs, Pazar Yeri...): yükseltme "Yönetim" sekmesinde
         if (!bt && !j.mgmt && !blockedReason()) {
           const TB = $$(".contentNavi a.tabItem, .contentNavi a, .tabNavi a"), tb = TB.find((a) => /[?&]tt=0\b/.test(a.getAttribute("href") || "")) || TB[0]; // yazıya değil sıraya/adrese bakar
@@ -1126,7 +1139,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       }
       if (bt === "nobtn" && !j.filled) {
         const d0 = document.getElementById("contract_building" + j.gid);
-        if (await heyFill(d0 ? (d0.closest(".buildingWrapper") || d0) : document)) { mutate((d) => { d.run.job.filled = 1; d.run.job.t = now(); }); return; }
+        if (await heyFill(d0 ? (d0.closest(".buildingWrapper") || d0) : document, j.gid, 1)) { mutate((d) => { d.run.job.filled = 1; d.run.job.t = now(); }); return; }
       }
       if (!bt || bt === "nobtn") {
         const why = bt === "nobtn" ? "kaynak ya da ön koşul eksik" : "bu yuvada " + bname(j.gid) + " seçeneği yok";
