@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.44.6
+// @version      7.44.7
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.44.6";
+  const VER = "7.44.7";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -2761,8 +2761,9 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const fail = (why, w) => { vset(j.did, (o) => { o.settleNext = now() + (w || 15 * MIN); o.settleNote = why; }); setJob(null); };
     if (j.c > 8) { fail("İş uzadı"); log("warn", "🏘️ Yerleşimci işi uzadı (adım " + j.step + ", sayfa " + location.pathname + "): " + ctext($("#build button, #build .error, #build h1") || document.createElement("i")).slice(0, 60) + ". 15 dakika sonra yine denenecek"); goHome(); return; }
     if (DB.activeDid !== j.did && j.did !== "tek") { await sleep(rnd(1200, 2500)); nav("/dorf1.php?newdid=" + j.did); return; }
-    // 7.44.6: gerçek oyunda son sayfada tek düğme var: "Göç et" (Settle)
-    const goBt = pageKind() === "build" && (j.step === "form" || j.step === "verify") ? $$("#build button, #build input[type=submit]").filter((x) => !(panel && panel.contains(x)) && !costsGold(x) && !/gold|purple|video|back|cancel/i.test(x.className)).find((x) => /göç et|göç|yerleş|settle|found|siedeln|gründen|köy kur/i.test(ctext(x) + " " + (x.value || ""))) : null;
+    // 7.44.7: son sayfadaki düğme önce YERİNDEN bulunur (içerikteki tek yeşil düğme), adı hangi dilde olursa olsun; adı sadece yardımcı
+    const plain = pageKind() === "build" && !$("#troopSendForm, #confirmSendTroops, button.rallyPointConfirm") && !$('input[name="troop[t10]"]'), byPlace = plain && (j.step === "form" || j.step === "verify") ? $$("#build button, #build input[type=submit]").filter((x) => !(panel && panel.contains(x)) && !costsGold(x) && !/gold|purple|video|back|cancel|close/i.test(x.className) && /green|submit/i.test(x.className + " " + (x.type || "")) && (x.offsetParent !== null || x.getBoundingClientRect().width > 0)) : [];
+    const goBt = byPlace && byPlace.length === 1 ? byPlace[0] : pageKind() === "build" && (j.step === "form" || j.step === "verify") ? $$("#build button, #build input[type=submit]").filter((x) => !(panel && panel.contains(x)) && !costsGold(x) && !/gold|purple|video|back|cancel/i.test(x.className)).find((x) => /göç et|göç|yerleş|settle|found|siedeln|gründen|köy kur/i.test(ctext(x) + " " + (x.value || ""))) : null;
     if (j.step === "verify") {
       if (goBt && now() - j.t < 9000) return;
       if (goBt) { const err = ctext($("#build .error, .errorMessage, .error, .alert") || document.createElement("i")).slice(0, 100); fail("Göç et düğmesi işlemedi" + (err ? ": " + err : ""), 5 * MIN); log("warn", "🏘️ Göç et düğmesine basıldı ama yerleşimciler çıkmadı" + (err ? ": " + err : "") + ". 5 dakika sonra yine denenecek"); goHome(); return; }
@@ -2804,7 +2805,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     // Haritadaki kare: "Yeni köy kur" bağlantısı. 7.44.5: gerçek oyunda bu pencere sayfanın içinde hazır gelmez, ayrı istekle okunur
     const S = readStock(document, true); // köy kurmak 750'şer kaynak ister
     if (S && S.res.some((x) => x < 750)) { const e = etaMs([750, 750, 750, 750], Object.assign({}, DB.villages[j.did], { stock: S, stockAt: now() })), i = S.res.indexOf(Math.min.apply(null, S.res)); fail("750'şer kaynak bekleniyor (" + ["odun", "kil", "demir", "tahıl"][i] + " " + fmtN(S.res[i]) + ")", Math.max(MIN, Math.min(5 * MIN, e))); setJob(null); goHome(); return; }
-    const isFound = (a) => /eventType=10\b|found|settle|yeni köy|köy kur|gründen|fonder|fundar/i.test((a.getAttribute("href") || "") + " " + ctext(a)), pick = (R) => (R ? $$("a[href], a, button", R).filter((a) => !(panel && panel.contains(a))).find(isFound) : null);
+    const isFound = (a) => /eventType=10\b|[?&]tt=2\b|found|settle|yeni köy|köy kur|gründen|fonder|fundar/i.test((a.getAttribute("href") || "") + " " + ctext(a)), pick = (R) => (R ? $$("a[href], a, button", R).filter((a) => !(panel && panel.contains(a))).find(isFound) : null);
     const inPage = () => $("#tileDetails") || $$(".dialog, .dialogWrapper, #dialogContent, [role=dialog]").find((x) => pick(x));
     let T = j.step === "map" ? await until(inPage, 7000) : await tileGet(j.x, j.y), a = pick(T);
     const off = (x) => !x || /disabled|inactive/.test(x.className) || (x.tagName === "A" && !x.getAttribute("href"));
