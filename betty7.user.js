@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.50.3
+// @version      7.50.4
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.50.3";
+  const VER = "7.50.4";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -842,7 +842,9 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const hmFirst = () => { const T = DB.villages[cfg().hubDid]; return T && hmRush(T) && lvOf(villageState(T), 37) < 10 ? T : null; };
   const WHCAP = [800, 1200, 1700, 2300, 3100, 4000, 5000, 6300, 7800, 9600, 11800, 14400, 17600, 21400, 25900, 31300, 37900, 45700, 55100, 66400, 80000];
   const hmTarget = (v) => {
-    const S0 = villageState(v), t = needFor(S0, 37, HMGOAL, !!v.capital, 0); if (!t) return null; const c = costOf(37, t.to), m = Math.max(c[0], c[1], c[2]);
+    const S0 = villageState(v);
+    if (lvOf(S0, 37) >= 10 && lvOf(S0, 8) >= 5 && lvOf(S0, 9) < 5) { const f = needFor(S0, 9, 5, !!v.capital, 0); if (f) return f; } // 7.50.4: Fırın 5 (100 bin, +%15 tahıl) Kahraman Kışlası 11-15'ten (383 bin, +%25 tahıl) çok daha ucuz: önce o
+    const t = needFor(S0, 37, HMGOAL, !!v.capital, 0); if (!t) return null; const c = costOf(37, t.to), m = Math.max(c[0], c[1], c[2]);
     if (v.stock && m > v.stock.wh) { const L = WHCAP.findIndex((x) => x >= m), w = L > 0 ? needFor(S0, 10, L, !!v.capital, 0) : null; if (w) return w; }
     return t;
   };
