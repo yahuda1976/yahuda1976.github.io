@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.52.0
+// @version      7.53.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.52.0";
+  const VER = "7.53.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -6118,12 +6118,41 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         const e = under[i], t = on && document.getElementById("l" + (i + 1)), box = t && (t.closest("a, .stockBarButton") || t), r = box && box.getBoundingClientRect(); if (!r || !(r.width > 0)) { e.style.display = "none"; continue; }
         const pr = S.prod[i] || 0, cap = i < 3 ? S.wh : S.gr, cur = Math.min(cap || Infinity, S.res[i] + pr * (now() - (v.stockAt || now())) / (60 * MIN)), ms = pr > 0 ? (cap - cur) / pr * 60 * MIN : pr < 0 ? cur / -pr * 60 * MIN : null, full = pr > 0 && cur >= cap;
         const [d1, d2, d3] = e.children, set = (d, x, c) => { if (d.textContent !== x) d.textContent = x; if (d.style.color !== c) d.style.color = c; };
-        set(d1, (pr > 0 ? "+" : "") + fmtN(pr), pr < 0 ? "rgb(252, 165, 165)" : "rgb(190, 242, 100)"); set(d2, ms == null ? "" : full ? "DOLU" : (pr < 0 ? "biter " : "") + hms(ms), full || pr < 0 || ms < 60 * MIN ? "rgb(252, 165, 165)" : "rgb(255, 255, 255)"); set(d3, B && B.res[i] ? "💰" + fmtN(B.res[i]) : "", "rgb(253, 224, 71)");
+        set(d1, (pr > 0 ? "+" : "") + fmtN(pr), pr < 0 ? "rgb(252, 165, 165)" : "rgb(190, 242, 100)"); set(d2, ms == null ? "" : (full ? "DOLU" : (pr < 0 ? "biter " : "") + hms(ms) + (cap && pr >= 0 ? " %" + Math.floor(100 * cur / cap) : "")), full || pr < 0 || ms < 60 * MIN ? "rgb(252, 165, 165)" : "rgb(255, 255, 255)"); set(d3, B && B.res[i] ? "💰" + fmtN(B.res[i]) : "", "rgb(253, 224, 71)");
         e.style.fontSize = Math.max(8, Math.min(13, (parseFloat(getComputedStyle(t).fontSize) || 11) * 0.92)).toFixed(1) + "px"; e.style.left = Math.round(r.left + scrollX) + "px"; e.style.top = Math.round(r.bottom + scrollY) + "px"; e.style.minWidth = Math.round(r.width) + "px"; e.style.display = "block";
       }
     } catch (x) { for (const e of under) e.style.display = "none"; }
   }
-  setInterval(() => { if (!document.hidden) underTick(); }, 1000);
+  // 7.53.0: bina sayfasında fiyatın altında ne eksik, kaç saatte tamam; NPC ile ve yoldaki yağmayla kaçta olur.
+  // Yazı shadow içinde durur: Betty'nin sayfadan okuduğu metne karışmaz
+  const needEls = [];
+  function costBoxes() {
+    const O = []; for (const w of $$("#build .resourceWrapper, #contract .resourceWrapper")) {
+      if (w.b7n) { O.push(w); continue; } const par = w.parentElement; if (!par || (par.querySelector('input[name^="t"]') || (par.parentElement && par.parentElement.querySelector('input[name^="t"]') && !w.closest(".upgradeBuilding, #contract")))) continue; // asker satırları değil
+      const N = $$("*", w).filter((x) => !x.firstElementChild).map((x) => clean(x.textContent || "").trim()).filter((x) => /^\d[\d.,\s]*$/.test(x)).map((x) => num(x)); if (N.length < 4 || N.slice(0, 4).some((x) => x == null)) continue;
+      const h = document.createElement("div"); h.className = "b7eksik"; w.after(h); const root = h.attachShadow({ mode: "open" }), b = document.createElement("div"); b.style.cssText = FONT + "margin:6px 0;padding:6px 8px;border-radius:8px;background:#fff8;font-size:12px;line-height:1.5;font-weight:700;text-align:center;color:#333"; root.appendChild(b); w.b7n = { c: N.slice(0, 4), h, b }; needEls.push(w); O.push(w);
+    }
+    return O;
+  }
+  function needTick() {
+    try {
+      if (pageKind() !== "build") return; const v = DB.villages[DB.activeDid], S = v && v.stock, on = cfg().stripOn !== false && S && S.res && S.prod;
+      for (const w of costBoxes()) {
+        const q = w.b7n, C = q.c; if (!on) { q.h.style.display = "none"; continue; }
+        const cap = [S.wh, S.wh, S.wh, S.gr], T0 = now(), e = (T0 - (v.stockAt || T0)) / (60 * MIN), cur = S.res.map((x, i) => Math.min(cap[i] || Infinity, x + S.prod[i] * e)), miss = C.map((c, i) => Math.ceil(c - cur[i])); if (miss.every((x) => x <= 0)) { q.h.style.display = "none"; continue; }
+        const IC = ["🪵", "🧱", "⚙️", "🌾"], small = C.some((c, i) => cap[i] && c > cap[i]), sp = (t, c) => { const x = document.createElement("span"); x.textContent = t; x.style.cssText = "white-space:nowrap;margin:0 5px;color:" + c; return x; }, ln = (t, c) => { const x = document.createElement("div"); x.textContent = t; x.style.color = c || "#333"; return x; };
+        q.b.textContent = ""; const l1 = document.createElement("div"); C.forEach((c, i) => l1.appendChild(miss[i] > 0 ? sp(IC[i] + "−" + fmtN(miss[i]) + (S.prod[i] > 0 ? " (" + hms(miss[i] / S.prod[i] * 60 * MIN) + ")" : ""), "#c81e1e") : sp(IC[i] + "+" + fmtN(-miss[i]), "#15803d"))); q.b.appendChild(l1);
+        if (small) q.b.appendChild(ln("⚠️ Depo küçük: önce Depo ya da Ambar büyümeli", "#c81e1e"));
+        else {
+          const sc = C.reduce((a, x) => a + x, 0), su = cur.reduce((a, x) => a + x, 0), sp0 = S.prod.reduce((a, x) => a + x, 0); q.b.appendChild(ln("⇄ Takasla (NPC): " + (su >= sc ? "şimdi yeter" : sp0 > 0 ? hms((sc - su) / sp0 * 60 * MIN) + " sonra" : "yetmez")));
+          const B = v.back && T0 - v.back.t < 60 * MIN ? v.back.L.filter((x) => x[0] > T0).sort((a, b) => a[0] - b[0]) : [];
+          if (B.length) { const at = C.map((c, i) => { let m = cur[i], t = T0; if (m >= c) return T0; for (const x of B) { const pr = S.prod[i] / (60 * MIN); if (pr > 0 && t + (c - m) / pr <= x[0]) return t + (c - m) / pr; m += pr * (x[0] - t) + x[i + 1]; t = x[0]; if (m >= c) return t; } return S.prod[i] > 0 ? t + (c - m) / S.prod[i] * 60 * MIN : Infinity; }), M = Math.max(...at); if (isFinite(M)) q.b.appendChild(ln("💰 Yoldaki yağmayla: " + clock(M) + "'de tamam", "#a16207")); }
+        }
+        q.h.style.display = "block";
+      }
+    } catch (x) { for (const w of needEls) w.b7n.h.style.display = "none"; }
+  }
+  setInterval(() => { if (!document.hidden) { underTick(); needTick(); } }, 1000);
   setInterval(() => { if (!document.hidden) { renderStrip(); stripFresh(); } }, 15000);
   setTimeout(() => { try { const g = pageKind() === "build" ? +(buildPageInfo() || {}).gid : 0; if ((g === 19 || g === 20) && $("#build")) { queueList(DB.activeDid, g); renderStrip(); } } catch (e) { /* yok */ } stripFresh(); }, 2500);
 
