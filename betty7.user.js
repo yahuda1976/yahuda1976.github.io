@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.50.5
+// @version      7.50.6
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.50.5";
+  const VER = "7.50.6";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -2767,7 +2767,10 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (P.st === "b") t = guard(S, v, needFor(S, P.gid, P.L, cap, 0), "", cap);
     if (!t && C) t = Math.max(C[0], C[1], C[2]) > wh ? needFor(S, 10, lvOf(S, 10) + 1, cap, 0) : C[3] > gr ? needFor(S, 11, lvOf(S, 11) + 1, cap, 0) : null;
     if (!t || ((v.skip || {})[t.slot] || 0) > now()) return [];
-    return [Object.assign(t, { cost: costOf(t.gid, t.to), secs: buildSecs(t.gid, t.to, lvOf(S, 15) || 1), cp: cpGain(t.gid, t.to), why: t.why || "yeni köy hazırlığı" })];
+    const full = (x, w) => Object.assign(x, { cost: costOf(x.gid, x.to), secs: buildSecs(x.gid, x.to, lvOf(S, 15) || 1), cp: cpGain(x.gid, x.to), why: x.why || w }), out = [full(t, "yeni köy hazırlığı")];
+    // 7.50.6 (kullanıcı 26.12): başkentin Ahır sırası doluyken mal buraya akar. Kültür puanının dolmasına Köşk + yerleşimci süresinden 10 saat fazla varsa önce tarlalar: köyün kendi üretimi artsın
+    try { const l = cpLeft(), N = prepNeed(); if (!cap && P.st === "b" && hubFull() && l != null && N && N.m != null && l / 3600000 - N.m * 1.3 > 10) { const f = guard(S, v, fieldNeed(S, v, 10, undefined, cap), "", cap); if (f && ((v.skip || {})[f.slot] || 0) <= now()) out.unshift(full(f, "tarla: hazırlığa daha vakit var")); } } catch (e) { /* eski sıra */ }
+    return out;
   }
   // 7.35: hazırlık ne kadar sürer? Köşk/Saray seviyeleri + gerekirse depo + 3 yerleşimci; kaynak gelişi ve yapım süresi sırayla hesaplanır
   const SETSEC = { 1: 26900, 2: 31000, 3: 22700, 6: 24800, 7: 28950, 8: 26900 };
@@ -2781,12 +2784,12 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         const S = villageState(v), mb = lvOf(S, 15) || 1, hub = c.did === cfg().hubDid, lv = Math.max(c.lv, lvOf(S, c.gid));
         const rate = s.prod.map((p) => Math.max(0, p || 0));
         for (const d in DB.villages) { const o = DB.villages[d]; if (d === c.did || !cfg().shipOn || o.shipOff || (o.shipTo && o.shipTo !== c.did && o.shipTo !== cfg().hubDid) || !o.stock || !o.stock.prod || o.x == null || lvOf(villageState(o), 17) < 1) continue; for (let i = 0; i < 4; i++) rate[i] += Math.max(0, o.stock.prod[i] || 0) * (d === cfg().hubDid ? 0.1 : 0.4); }
-        let wh = s.wh || 800, gr = s.gr || 800, lw = lvOf(S, 10), lg = lvOf(S, 11), t = 0; const cum = [0, 0, 0, 0], tot = rate.reduce((a, b) => a + b, 0);
-        const step = (cost, secs) => { cost.forEach((x, i) => { cum[i] += x; }); const h = hub && cfg().npcOn ? cum.reduce((a, b) => a + b, 0) / Math.max(1, tot) : Math.max(...cum.map((x, i) => x / Math.max(1, rate[i]))); t = Math.max(t, h * 3600) + secs; };
+        let wh = s.wh || 800, gr = s.gr || 800, lw = lvOf(S, 10), lg = lvOf(S, 11), t = 0, tm = 0; const cum = [0, 0, 0, 0], tot = rate.reduce((a, b) => a + b, 0);
+        const step = (cost, secs) => { tm += secs; cost.forEach((x, i) => { cum[i] += x; }); const h = hub && cfg().npcOn ? cum.reduce((a, b) => a + b, 0) / Math.max(1, tot) : Math.max(...cum.map((x, i) => x / Math.max(1, rate[i]))); t = Math.max(t, h * 3600) + secs; };
         const room = (k, f) => { while (Math.max(k[0], k[1], k[2]) > wh * f && lw < 20) { lw++; step(costOf(10, lw), buildSecs(10, lw, mb)); wh = STORE(lw); } while (k[3] > gr * f && lg < 20) { lg++; step(costOf(11, lg), buildSecs(11, lg, mb)); gr = STORE(lg); } };
         for (let to = lv + 1; to <= c.L; to++) { const k = costOf(c.gid, to); room(k, 0.95); step(k, buildSecs(c.gid, to, mb)); }
         room(C, 1); const b = t, one = (SETSEC[tribe()] || 27000) * Math.pow(0.9, c.L - 1) / SPEED; for (let i = 0; i < 3; i++) step(C, one);
-        R = { did: c.did, gid: c.gid, lv, L: c.L, b: b * 1000, s: (t - b) * 1000, h: t / 3600 };
+        R = { did: c.did, gid: c.gid, lv, L: c.L, b: b * 1000, s: (t - b) * 1000, h: t / 3600, m: tm / 3600 };
       }
     } catch (e) { R = null; }
     needMemo = { t: now(), r: R }; return R;
@@ -3051,7 +3054,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   function shipPlan(v, did) {
     const c = cfg(); const T = DB.villages[arguments[2] || shipTarget(v, did)];
     if (!T || !v.stock) return null;
-    const s = v.stock, keep = Math.max(0, Math.min(95, hmFirst() === T && v !== T ? 3 : DB.run.prep && DB.run.prep.st !== "ok" && DB.villages[DB.run.prep.did] === T && did !== c.hubDid ? Math.min(10, c.shipKeep) : did !== c.hubDid && youngV(T) ? Math.min(15, c.shipKeep) : c.shipKeep)) / 100;
+    const s = v.stock, keep = Math.max(0, Math.min(95, hmFirst() === T && v !== T ? 3 : DB.run.prep && DB.run.prep.st !== "ok" && DB.villages[DB.run.prep.did] === T && (did !== c.hubDid || hubFull()) /* 7.50.6 (kullanıcı 26.12): başkentin Ahır sırası doluysa malı boşta yatmaz, hazırlanan ya da büyüyen köye gider */ ? Math.min(10, c.shipKeep) : (did !== c.hubDid || hubFull()) && youngV(T) ? Math.min(15, c.shipKeep) : c.shipKeep)) / 100;
     const cap = [s.wh, s.wh, s.wh, s.gr];
     const cr = celCan(v) && (v.celNext || 0) < now() + 2 * 60 * MIN && (v.celEnds || 0) < now() + 2 * 60 * MIN ? CELC[celOf(v)] : null; // sıradaki kutlamanın kaynağı yollanmaz
     let send = s.res.map((r, i) => Math.max(0, Math.floor(r - Math.max(keep * cap[i], cr ? cr[i] : 0))));
