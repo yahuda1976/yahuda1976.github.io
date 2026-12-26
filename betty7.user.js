@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.46.0
+// @version      7.46.1
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.46.0";
+  const VER = "7.46.1";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -3446,7 +3446,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (!jobStep("cel", j.did, "/build.php?gid=24")) return;
     await sleep(rnd(1200, 2200));
     const tm = $("#build table.under_progress .timer, #build .under_progress .timer");
-    if (tm) { const sec = parseInt(tm.getAttribute("value") || "", 10) || 3600; later(sec * 1000 + rnd(20000, 60000), "Kutlama sürüyor"); goHome(); return; }
+    if (tm) { const sec = parseInt(tm.getAttribute("value") || "", 10) || 3600; vset(j.did, (o) => { if (sec > 0) { o.celEnds = now() + sec * 1000; o.celHold = 0; o.trainNext = Math.min(o.trainNext || 0, now()); } }); /* 7.46.1: elle başlatılan kutlama da bilinsin, asker ve inşaat boşuna beklemesin */ later(sec * 1000 + rnd(20000, 60000), "Kutlama sürüyor"); goHome(); return; }
     const kind = celOf(v); if (!kind) { later(60 * MIN, "Kapalı"); goHome(); return; }
     let R0 = $$("#build .research");
     if (!R0.length) { // satır sınıfı değiştiyse: yükseltme düğmesi olmayan, süresi ve puanı yazan kutular
@@ -3468,7 +3468,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (!row.b) {
       if ((v.celEnds || 0) > now()) { later(Math.min(v.celEnds - now() + 60000, 6 * 60 * MIN), "Kutlama sürüyor"); goHome(); return; }
       if (npcWanted(Object.assign({}, v, { did: j.did, stock: readStock(document, true) || v.stock }), CELC[kind])) { later(90 * 1000, "Kutlama için kaynak dengeleniyor (NPC)"); vset(j.did, (o) => { o.trainNext = Math.max(o.trainNext || 0, now() + 6 * MIN); o.buildNext = Math.max(o.buildNext || 0, now() + 6 * MIN); }); setJob({ type: "npc", did: j.did, cost: CELC[kind].slice(), step: "go", t: now(), n: 0 }); return; }
-      { const t = celSave(j.did, readStock(document, true) || v.stock, CELC[kind]); later(t ? Math.max(2 * MIN, Math.min(15 * MIN, t + 30000)) : rnd(10, 20) * MIN, "Kutlama için kaynak bekleniyor" + (t ? " (~" + dur(t) + ")" : "")); } goHome(); return;
+      { const t = celSave(j.did, readStock(document, true) || v.stock, CELC[kind]); later(t ? Math.max(2 * MIN, Math.min(8 * MIN, t + 30000)) : rnd(10, 20) * MIN, "Kutlama için kaynak bekleniyor" + (t ? " (~" + dur(t) + ")" : "")); } goHome(); return;
     }
     if ((v.celEnds || 0) > now() && (v.celTry || 0) >= 2) { later(v.celEnds - now() + 60000, "Kutlama sürüyor"); goHome(); return; } // iki kere basıldıysa üst üste basma
     actMark(); later(3 * MIN, "Kutlama başladı" + (row.cp ? ": +" + row.cp + " kültür puanı" : ""));
