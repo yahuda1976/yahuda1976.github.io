@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.43.0
+// @version      7.44.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.43.0";
+  const VER = "7.44.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -880,7 +880,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const first = out.splice(0, 1), rest = out.splice(0);
       out.push.apply(out, first);
       for (const t of fdPlanNeeds(v, S, capital)) push(t, "bitir-yık");
-      for (const t of tsNeeds(v, S, capital)) push(t, "turnuva");
+      for (const t of armyNeeds(v, S, capital).slice(0, 1)) push(t, "ordu binası");
       out.push.apply(out, rest);
     }
     return out;
@@ -1340,6 +1340,11 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         }
       }
     }
+    // 7.44: sıra zaten 90 dakikadan uzunsa yeni asker bugün daha erken çıkmaz: kaynak önce ordu binasına birikir
+    if (j.u !== 10 && !j.sc) {
+      const V3 = DB.villages[j.did], ql = qLeft(V3, j.u), nb = ql > 90 * MIN && cfg().buildOn && planOf(V3) !== "kapali" ? armyNeeds(V3, villageState(V3), !!V3.capital)[0] : null;
+      if (nb && !affordable(costOf(nb.gid, nb.to).map((x) => x * 2.5), V3.stock)) { vset(j.did, (o) => { o.trainNext = now() + Math.min(15 * MIN, ql - 80 * MIN); o.trainNote = bname(U.b) + " sırası " + dur(ql) + " dolu, kaynak " + tName(nb) + " için birikiyor"; o.buildNext = Math.min(o.buildNext || 0, now() + MIN); }); setJob(null); goHome(); return; }
+    }
     let inp = $('input[name="t' + j.u + '"]');
     if (!inp && j.u === 10 && !j.tab) { // Köşk/Saray: eğitim ayrı sekmede
       const T = $$(".contentNavi a.tabItem, .contentNavi a, .tabNavi a"), a = T.find((x) => /train|eğit|ausbild/i.test(x.textContent || "")) || T[1];
@@ -1544,7 +1549,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // 7.12.3: piyade yakına, atlı uzağa. Birlik hızları (kare/saat), sunucu hızı x2+ ise askerler 2 kat hızlı
   const USPD = { 1: [6, 5, 7, 16, 14, 10], 2: [7, 7, 6, 9, 10, 9], 3: [7, 6, 17, 19, 16, 13] };
   const TSPD = SPEED >= 10 ? 4 : SPEED >= 2 ? 2 : 1;
-  const travelMin = (u, d) => { const sp = (USPD[tribe()] || USPD[3])[u - 1] || 7; return (d / (sp * TSPD)) * 60; };
+  const tsWay = (d, did) => { const v = did && DB.villages[did], L = v && d > 20 ? lvOf(villageState(v), 14) : 0; return L ? 20 + (d - 20) / (1 + 0.2 * L) : d; }; // 7.44: Turnuva Alanı 20 kareden sonrasını hızlandırır
+  const travelMin = (u, d, did) => { const sp = (USPD[tribe()] || USPD[3])[u - 1] || 7; return (tsWay(d, did) / (sp * TSPD)) * 60; };
   const homeN = (v, u) => { const T = ((v.troopsMax || {})[tribe()]) || {}, H = (v.troops || {}); return H[tribe() + ":" + u] || (now() - (v.troopsAt || 0) < 4 * MIN ? 0 : T[u] || 0); };
   // 7.15: yakına (infR kareye kadar) kılıçlı gibi saldırı piyadesi, ötesine sadece atlı. Savunma piyadesi (Falanks) yağmaya gitmez
   const raidOk = (u, only) => { const st = ustat(u); return !!(st && st.a && st.p && (only ? u === only : st.a >= (st.inf ? 40 : 60))); };
@@ -1641,7 +1647,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const popN = (p) => (!p || p <= 100 ? 2 : p <= 150 ? 3 : 4);
   const firstN = (o) => (o.kind === "inact" ? Math.max(cfg().orMin, popN(o.pop)) : cfg().orEmpty);
   const sendN = (o, did) => { let l = (o.nNext || {})[did];
-    if (o.kind === "inact" && l && !o.fx && o.rt != null && (o.rn || 0) >= 2 && o.hit && !o.hit.m && DB.villages[did] && DB.villages[did].x != null) { const u = (o.su || {})[did] || 4, e = rateLoot(o, travelMin(u, dist(o, DB.villages[did]))); l = Math.max(1, Math.min(l * 3, Math.ceil((e * 1.1) / ((ustat(u) || {}).p || 50) - 0.25))); } // 7.43: birikene göre
+    if (o.kind === "inact" && l && !o.fx && o.rt != null && (o.rn || 0) >= 2 && o.hit && !o.hit.m && DB.villages[did] && DB.villages[did].x != null) { const u = (o.su || {})[did] || 4, e = rateLoot(o, travelMin(u, dist(o, DB.villages[did]), did)); l = Math.max(1, Math.min(l * 3, Math.ceil((e * 1.1) / ((ustat(u) || {}).p || 50) - 0.25))); } // 7.43: birikene göre
     return Math.max(o.wallN || 0, o.kind === "inact" ? firstN(o) : cfg().orMin, (o.fx && l ? Math.min(l, 10) : l) || firstN(o)); };
   // 7.22: boş köyün de savunması var (sur + köşk/saray). Raporda "savaş gücü" olarak yazar. Oyunun formülü: yağmada kayıp = n·x/(1+x), x = (savunma/saldırı)^1,5.
   // Ölü sayısı yarımın altına inince kimse ölmez: n > 4·(savunma/birliğin gücü)^3
@@ -1858,7 +1864,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     return Math.ceil((Math.max(r.total, old > r.total && old < r.total * 3 ? (old + r.total) / 2 : 0) * 1.15) / p);
   }
   // 7.43: SAATLİK KAZANÇ. Köy iki sefer arasında ne kadar biriktiriyor? L.rt: saatte kaynak, L.hit: son varış, L.hit.m: içeride mal kaldı (dolu dönüldü)
-  const arrAdd = (o, did, u) => { const v = DB.villages[did]; if (o.kind !== "inact" || !v || v.x == null) return; o.ar = (o.ar || []).concat([Math.round(now() + travelMin(u, dist(o, v)) * MIN)]).slice(-6); };
+  const arrAdd = (o, did, u) => { const v = DB.villages[did]; if (o.kind !== "inact" || !v || v.x == null) return; o.ar = (o.ar || []).concat([Math.round(now() + travelMin(u, dist(o, v), did) * MIN)]).slice(-6); };
   function rateAdd(L, r, u, n) {
     if (L.kind !== "inact" || !r.at) return; const p = (ustat(u) || {}).p || 50, cap = r.cap || n * p, full = !!cap && r.total >= cap * 0.95, o = L.hit, pv = o ? Math.max(o.at, ...(L.ar || []).filter((a) => a < r.at - 90000)) : 0, h = o ? (r.at - pv) / 3600000 : 0; // arada raporu okunmamış sefer varsa onun varışından sayılır
     if (o && h <= 0.02) return;
@@ -1867,7 +1873,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
   // Varınca orada ne kadar mal olur (yoldaki seferler de hesaba katılır). null: daha bilinmiyor
   function rateLoot(o, tmin) {
-    if (o.rt == null || !o.hit) return null; let b = o.hit.at; for (const d in o.last || {}) { const v = DB.villages[d]; if (v && v.x != null) b = Math.max(b, o.last[d] + travelMin((o.su || {})[d] || 4, dist(o, v)) * MIN); }
+    if (o.rt == null || !o.hit) return null; let b = o.hit.at; for (const d in o.last || {}) { const v = DB.villages[d]; if (v && v.x != null) b = Math.max(b, o.last[d] + travelMin((o.su || {})[d] || 4, dist(o, v), d) * MIN); }
     return o.rt * Math.max(0, Math.min(24, (now() + tmin * MIN - b) / 3600000));
   }
   const inFast = () => { const S = USPD[tribe()] || USPD[3]; let b = 0; for (let u = 1; u <= 6; u++) if (raidOk(u) && !ustat(u).inf && (!b || S[u - 1] > S[b - 1])) b = u; return b || 1; };
@@ -1883,7 +1889,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
   function learnRow(k, L, did, r, u0) {
     const c = cfg(), u = (L.su || {})[did] || u0 || 4, n = (L.sent || {})[did] || 0; for (const q of ["rep", "nNext"]) L[q] = L[q] || {};
-    { const v = DB.villages[did] || {}, tw = DB.run.truceW || DB.run.truce, at = ((L.last || {})[did] || 0) + (v.x != null ? travelMin(u, dist(L, v)) : 0) * MIN; if (tw && at > tw.from && at < tw.to) { L.rep[did] = r.id; return false; } } // ateşkeste boş dönen yağmadan ders çıkarılmaz
+    { const v = DB.villages[did] || {}, tw = DB.run.truceW || DB.run.truce, at = ((L.last || {})[did] || 0) + (v.x != null ? travelMin(u, dist(L, v), did) : 0) * MIN; if (tw && at > tw.from && at < tw.to) { L.rep[did] = r.id; return false; } } // ateşkeste boş dönen yağmadan ders çıkarılmaz
     L.rep[did] = r.id; bookAdd(k, L, did, r, u, n);
     if (r.ic === 3 && L.kind === "inact" && ((L.lastEv || {})[did] || 4) === 3) { L.allLost = now(); if (OAS.scout && OAS.scout[k]) delete OAS.scout[k]; L.pause = now() + c.scH * 60 * MIN; log("warn", "🕵️ (" + k + ") temizlik saldırısı kaybedildi, " + c.scH + " saat sonra gözcü yeniden bakacak"); OAS.scout = OAS.scout || {}; OAS.scout[k] = { st: "want", next: L.pause }; return true; }
     if (r.lost && ((L.lastEv || {})[did] || 4) === 4) {
@@ -1909,7 +1915,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const bday = (t) => { const k = dkey(t); return (BOOK.d[k] = BOOK.d[k] || { n: 0, l: 0, s: 0, x: 0, f: 0, on: 0, ol: 0, os: 0, pn: 0, pl: 0, ps: 0, is: 0, ic: 0 }); };
   // r: rapor, n: giden asker. Varış saatine yazılır, çünkü köyün ne zaman dolu olduğunu varış saati gösterir
   function bookAdd(k, L, did, r, u, n) {
-    if (!n) return; const v = DB.villages[did] || {}, d = v.x != null ? dist(L, v) : 0, at = Math.min(now(), ((L.last || {})[did] || now()) + travelMin(u, d) * MIN), hr = new Date(at).getHours(), pl = L.kind === "inact", l = r.total || 0, full = r.cap && l >= r.cap * 0.95 ? 1 : 0;
+    if (!n) return; const v = DB.villages[did] || {}, d = v.x != null ? dist(L, v) : 0, at = Math.min(now(), ((L.last || {})[did] || now()) + travelMin(u, d, did) * MIN), hr = new Date(at).getHours(), pl = L.kind === "inact", l = r.total || 0, full = r.cap && l >= r.cap * 0.95 ? 1 : 0;
     const cost = r.lost ? Math.min(n, r.dead || (r.ic === 3 ? n : 1)) * (uCost(u) || [0]).reduce((a, x) => a + x, 0) : 0;
     if (pl || d <= orR() + 0.5) { const q = pl ? "p" : "o", R = BOOK.roll = BOOK.roll || { o: [], p: [] }; R[q] = [[l, pl && !defOf(k) ? Math.round(cost / 2) : cost]].concat(R[q] || []).slice(0, 40); /* ilk tanışma kaybı yarım sayılır: o köyün savunması bir kere öğreniliyor */ const sl = R[q].reduce((a, x) => a + x[0], 0), sc = R[q].reduce((a, x) => a + x[1], 0);
       if (!pl && R[q].length >= 12 && sc > sl && sc >= 3000) { R[q] = []; const c0 = orR(), n = ORS.slice().reverse().find((x) => x < c0); mutate((d) => { d.run.orCap = { r: n || Math.min(10, c0), at: now() }; });
@@ -2923,8 +2929,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     s9.appendChild(chip("Yerine: Ambar", v.fdBuild !== "wh" ? "#0369a1" : "#334155", () => { vset(did, (o) => { o.fdBuild = "gr"; }); render(); }));
     s9.appendChild(chip("Yerine: Depo", v.fdBuild === "wh" ? "#0369a1" : "#334155", () => { vset(did, (o) => { o.fdBuild = "wh"; }); render(); }));
     routeBox(b, did, v, box, chip);
-    const s10 = box("🏟️ TURNUVA ALANI");
-    s10.appendChild(el("div", "white-space:pre-line", "Yağma köylerinde (ASKER ekranında yağması açık köyler) plana Toplanma Noktası 15 → Turnuva Alanı " + cfg().tsMax + " eklenir. Sadece 20 kareden uzak hedeflerde hızlandırır. Şu an seviye " + lvOf(villageState(v), 14) + (v.raidOn ? "" : "\n⚠ Bu köyde yağma kapalı") + (cfg().tsOn ? "" : "\n⚠ Ayarlar → Genişleme → Turnuva Alanı kapalı")));
+    const s10 = box("🏇 ORDU BİNALARI");
+    { const S9 = villageState(v), q = Math.max(0, ((v.qEnd || {})[20] || 0) - now()); s10.appendChild(el("div", "white-space:pre-line", "Yağması açık köylerde sırayla: Toplanma Noktası 20 · Ahır 20 · sonra Kışla 20 · 20 kareden uzağa yağma varsa Turnuva Alanı.\nŞu an: Toplanma Noktası " + lvOf(S9, 16) + ", Ahır " + lvOf(S9, 20) + ", Kışla " + lvOf(S9, 19) + ", Turnuva Alanı " + lvOf(S9, 14) + (q ? "\nAhır sırası: " + dur(q) : "") + (v.raidOn ? "" : "\n⚠ Bu köyde yağma kapalı"))); }
     // kutlama
     const s4 = box("🎉 KUTLAMA (Belediye)");
     const thl = lvOf(villageState(v), 24);
@@ -4309,6 +4315,33 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     mutate((d) => { d.run.man = { st: "go", on: m.on, t: now() }; d.run.round = {}; d.run.tf = {}; }); ui.view = "home"; log("info", "✋ " + Object.keys(m.on).length + " hedef seçildi, gönderiliyor"); render();
   }
   const scanLeft = () => !!(OAS.job || (cfg().orOn && !OAS.at) || (cfg().inOn && DB.run.inaForce) || vetDue() <= now());
+  // 7.44: İLK 10 TAKİBİ. Haftanın yağmacıları tablosu yarım saatte bir okunur (sadece bakar)
+  function topRead(doc) {
+    const rows = (t) => $$("tr", t).map((tr) => { const a = $('a[href*="/profile/"]', tr), c = $$("td", tr); if (!a || c.length < 3) return null; return { rk: num(ctext(c[0])), uid: (a.getAttribute("href").match(/profile\/(\d+)/) || [])[1], nm: ctext(a), v: num(ctext(c[c.length - 1])) }; }).filter((x) => x && x.rk > 0 && x.v != null);
+    const T = $$("table", doc).map((t) => ({ t, R: rows(t) })).filter((x) => x.R.length >= 10); if (!T.length) return null;
+    const head = (t) => { let e = t; for (let i = 0; e && i < 3; i++) { let p = e.previousElementSibling; while (p) { if (/^H\d$/.test(p.tagName)) return ctext(p); p = p.previousElementSibling; } e = e.parentElement; } return ""; };
+    const X = T.find((x) => /raider|robber/i.test(x.t.id + " " + head(x.t))) || T[T.length - 1], own = (T.find((x) => x.R.length > 10) || { R: [] }).R[10], nm = ctext($(".playerName", doc) || $(".playerName") || document.createElement("i"));
+    const me = X.R[10] || X.R.find((q) => (own && q.uid === own.uid) || (nm && q.nm === nm)); return me ? { me, t10: X.R[9], t1: X.R[0] } : null;
+  }
+  async function topRun() {
+    mutate((d) => { d.run.topNext = now() + 30 * MIN; }); let r = null; const U = "/statistics/player/top10";
+    try { const q = await fetch(U, { credentials: "same-origin", cache: "no-store" }); if (q.ok) r = topRead(new DOMParser().parseFromString(await q.text(), "text/html")); } catch (e) { /* aşağıda çerçeveyle denenir */ }
+    if (!r) { const f = el("iframe", "position:fixed;left:-3000px;top:0;width:900px;height:900px"); f.src = U; (document.body || document.documentElement).appendChild(f); for (let i = 0; i < 24 && !r; i++) { await sleep(500); try { r = topRead(f.contentDocument); } catch (e) { break; } } f.remove(); }
+    if (!r) { mutate((d) => { d.run.topBad = (d.run.topBad || 0) + 1; }); if (DB.run.topBad === 3) log("warn", "🏆 Haftanın yağmacıları tablosu okunamadı"); return; }
+    const o = DB.run.top, drop = o && r.me.v < o.me, at = now(); let was = o && !drop ? o.best || o.rk : 1e9;
+    mutate((d) => { const h = drop || !o ? [] : (o.h || []).slice(-95); h.push([at, r.me.v, r.t10.v]); d.run.topBad = 0; d.run.top = { at, rk: r.me.rk, me: r.me.v, t10: r.t10.v, n10: r.t10.nm, t1: r.t1.v, n1: r.t1.nm, h, best: Math.min(was, r.me.rk), wk: drop ? at : (o || {}).wk || 0 }; });
+    if (drop) log("ok", "🏆 Yeni hafta başladı, geçen hafta " + o.rk + ". sırada bitti (" + fmtN(o.me) + " kaynak)");
+    else if (!o) log("ok", "🏆 Haftanın yağmacıları: " + r.me.rk + ". sıradayız, " + fmtN(r.me.v) + " kaynak. 10. sıradaki: " + fmtN(r.t10.v));
+    else for (const m of [10, 25, 50, 75, 100]) if (r.me.rk <= m && was > m) { log("ok", "🏆 İlk " + m + "'e girdik: " + r.me.rk + ". sıra!"); if (m === 10) beep(3); break; }
+  }
+  addTask({ id: "top", name: "İlk 10 takibi", navigates: false, enabled: () => cfg().inOn || cfg().orOn, due: () => (job() ? Infinity : DB.run.topNext || 0), run: topRun });
+  // Son 6 saatin hızı: [biz, 10. sıra] saatte
+  function topPace() { const T = DB.run.top; if (!T || !T.h || T.h.length < 2) return null; const z = T.h[T.h.length - 1], a = T.h.find((x) => z[0] - x[0] <= 6 * 3600000), h = (z[0] - a[0]) / 3600000; return h >= 0.9 ? [(z[1] - a[1]) / h, (z[2] - a[2]) / h] : null; }
+  function topText() {
+    const T = DB.run.top; if (!T) return null; const M = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " M" : n >= 1e4 ? Math.round(n / 1000) + " bin" : fmtN(Math.round(n))), p = topPace(), gap = T.t10 - T.me, out = ["🏆 Haftanın yağmacıları: " + T.rk + ". sıra · bizde " + M(T.me) + (T.rk > 10 ? " · 10. sıra " + M(T.t10) : "")];
+    if (p) out.push("Saatte biz " + M(p[0]) + ", 10. sıra " + M(p[1]) + (T.rk <= 10 ? "" : p[0] > p[1] * 1.02 && gap / (p[0] - p[1]) > 72 ? " · ondan hızlıyız ama fark büyük, asıl şans yeni haftada" : p[0] > p[1] * 1.02 ? " · bu hızla " + dur((gap / (p[0] - p[1])) * 3600000) + " sonra yakalarız" : " · ilk 10 için saatte " + M(p[1]) + " üstü lazım")); else out.push("Hız bir saat sonra belli olur");
+    return out;
+  }
   addTask({ id: "ina", name: "İnaktif taraması", navigates: false, enabled: () => cfg().inOn, due: inaDue, run: inaRun });
 
   // --- Oranlı asker hedefi ve açlık koruması yardımcıları
@@ -4408,11 +4441,14 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   addTask({ id: "pull", name: "Baskınla kaynak çekme", navigates: true, enabled: () => cfg().pullOn && cfg().evOn, due: pullDue, run: pullRun });
 
   // --- Turnuva Alanı ve bitir-yık planlayıcı ihtiyaçları
-  function tsNeeds(v, S, capital) {
-    if (!cfg().tsOn || !v.raidOn) return [];
-    if (lvOf(S, 14) >= cfg().tsMax) return [];
-    const t = needFor(S, 14, Math.min(cfg().tsMax, lvOf(S, 14) + 1), capital, 0);
-    return t ? [Object.assign(t, { why: "Turnuva Alanı (uzak yağma hızı)" })] : [];
+  // 7.44: ORDU BİNALARI (yağma köyleri): Toplanma Noktası 20, Ahır 20, sonra Kışla 20, uzağa yağma varsa Turnuva Alanı. Ucuz seviye önce.
+  // Ahır'ın sırası 45 dakikadan uzunsa bizi tutan kaynak değil Ahır'ın hızıdır: o zaman Ahır en öne geçer
+  const farRaids = (v) => { let n = 0; if (v.x == null) return false; for (const k in OAS.list) { const o = OAS.list[k]; for (const d in o.last || {}) if (DB.villages[d] === v && now() - o.last[d] < 24 * 60 * MIN && dist(o, v) > 20 && ++n >= 5) return true; } return false; };
+  function armyNeeds(v, S, capital) {
+    if (!v.raidOn || v.trainOff || youngV(v) || !lvOf(S, 20)) return [];
+    const at = (g, L, why, w) => { const lv = lvOf(S, g); if (lv >= L) return null; const t = needFor(S, g, lv + 1, capital, 0); return t ? Object.assign(t, { why, w: costOf(t.gid, t.to).reduce((a, b) => a + b, 0) * (w || 1) }) : null; }, stab = lvOf(S, 20), slow = ((v.qEnd || {})[20] || 0) - now() > 45 * MIN;
+    const A = [at(16, 20, "Toplanma Noktası 20"), at(20, 20, "atlılar daha hızlı bassın", slow ? 0.01 : 1), stab >= 20 ? at(19, 20, "yayalar daha hızlı bassın") : null, cfg().tsOn && lvOf(S, 16) >= 15 && farRaids(v) ? at(14, Math.min(cfg().tsMax, inRad() >= 50 ? 20 : 10), "20 kareden uzağa hızlı yağma") : null];
+    return A.filter(Boolean).sort((a, b) => a.w - b.w);
   }
   function fdPlanNeeds(v, S, capital) {
     if (!cfg().fdOn || !v.fdOn) return [];
@@ -5728,6 +5764,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     { const h = DB.run.hero; if (h) card.appendChild(el("div", "font-size:12px;color:#fde68a;margin-top:6px", "🦸 Kahraman: " + (h.dead ? "ölü" + (DB.run.reviveNote ? " · " + DB.run.reviveNote : "") : h.home ? "evde" : "yolda") + (h.health != null ? " · can %" + h.health : "") + (h.adv ? " · " + h.adv + " macera" : "") + (DB.run.advNote ? " · " + DB.run.advNote : ""))); }
     { const cpa = cpDailyAll(), cp = DB.run.cp; if (cpa) card.appendChild(el("div", "font-size:12px;color:#c4b5fd;margin-top:6px", "🏛️ Kültür puanı ~" + fmtN(Math.max(cpa, (cp && cp.day) || 0)) + "/gün" + (cp ? " · " + fmtN(cp.now) + " / " + fmtN(cp.need) + (cp.need > cp.now ? " (~" + dur(cpLeft() || 0) + ")" : " ✔") : ""))); }
     if (c.gfOn) card.appendChild(el("div", "font-size:12px;color:#a7f3d0;margin-top:6px", "📜 Gold Club: " + (DB.run.gfNote || "bekliyor") + (DB.run.gfNext ? " · sonraki " + clock(DB.run.gfNext) : "")));
+    { const tt = topText(); if (tt) card.appendChild(el("div", "font-size:12px;color:#fcd34d;margin-top:6px;white-space:pre-line", tt.join("\n"))); }
     if (c.orOn) { const rl = (DB.run.raidLog || []).filter((x) => x.t > now() - 3600000).length; card.appendChild(el("div", "font-size:12px;color:#a7f3d0;margin-top:6px", "🏹 Son 1 saatte " + rl + " vaha yağması · " + Object.keys(OAS.list).length + " vaha biliniyor" + (DB.run.huntSum ? " · avdan heybeye ~" + fmtN(DB.run.huntSum) + " kaynak" : ""))); }
     if (c.instOn || c.npcOn) { const gd = gday(); card.appendChild(el("div", "font-size:12px;color:#fde68a;margin-top:6px", "🪙 Bugün altın: " + (gd.inst || 0) + "/" + c.instMaxPerDay + " bitirme · " + (gd.npc || 0) + "/" + c.npcMaxPerDay + " NPC")); }
     if (v.name) card.appendChild(el("div", "font-size:12px;color:#94a3b8;margin-top:6px", "Açık köy: " + v.name + (v.x != null ? " (" + v.x + "|" + v.y + ")" : "")));
@@ -6414,6 +6451,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // 7.26: zaten bizim planın doğru aşamasında olan köyler "Baştan sona"ya geçer; başka plan seçili köye dokunulmaz
   if (!DB.run.mig7260) { const L = []; for (const did in DB.villages) { const v = DB.villages[did]; if (v.x != null && ["baskent", "besle", "yenikoy", "kultur"].indexOf(v.plan) >= 0 && stageOf(v) === v.plan) L.push(did); } mutate((d) => { for (const k of L) d.villages[k].plan = "oto"; d.run.mig7260 = 1; }); if (L.length) log("info", "🏁 " + L.map((k) => DB.villages[k].name || k).join(", ") + ": plan \"Baştan sona\" oldu, yapılan iş aynı"); }
   if (!DB.run.mig7411) { for (const k in OAS.list) { const o = OAS.list[k]; if (Object.values(o.nNext || {}).some((x) => x >= 8)) o.fx = 1; } saveOas(); BOOK.roll = null; BOOK.tm = {}; BOOK.rb = {}; saveBook(); mutate((d) => { d.run.mig7411 = 1; d.run.bookNext = 0; }); }
+  if (!DB.run.mig7440) mutate((d) => { d.run.mig7440 = 1; d.cfg.tsOn = true; for (const k in d.villages) d.villages[k].buildNext = 0; });
   if (!DB.run.mig7430) { // eski toplamlar yanlış okumalı: yedeği alınır, sayım baştan başlar. Yedek alınamazsa hiçbir şey silinmez
     let ok = 0; try { localStorage.setItem("betty7old:" + HOST, JSON.stringify({ at: now(), rst: RST, book: BOOK })); ok = 1; } catch (e) { /* yer yok */ }
     if (ok) { RST = { t: {}, log: [] }; saveRst(); BOOK.d = {}; BOOK.h = {}; BOOK.t = {}; BOOK.u = {}; BOOK.since = now(); saveBook(); log("info", "📊 Yağma raporu baştan başladı: eski toplamlar yanlış okunuyordu. Eskisinin yedeği telefonda duruyor"); }
