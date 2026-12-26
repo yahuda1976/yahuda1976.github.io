@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.42.0
+// @version      7.42.1
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.42.0";
+  const VER = "7.42.1";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -2465,7 +2465,10 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // DB.run.prep = { did, gid, L, st: "b" (bina) | "s" (yerleşimci) | "ok", n: o andaki köy sayısı, t }
   function rawLv(v, g) { let m = 0; for (const id in (v || {}).slots || {}) { const s = v.slots[id]; if (s && s.gid === g) m = Math.max(m, s.lv || 0); } return m; }
   function prepOf(v) { const P = DB.run.prep, V = P && DB.villages[P.did]; return V && v && (V === v || (v.x != null && V.x === v.x && V.y === v.y)) ? P : null; }
-  function prepBusy(v) { const P = prepOf(v); return !!P && P.st !== "ok"; }
+  // 7.42.1: 3 yerleşimcinin parası ödendiyse köy boşuna durmaz: inşaat ve asker devam eder. Yerleşimciler çıkınca köy kurma bedeli (her kaynaktan 750) kenara ayrılır
+  const prepPaid = (v) => { const P = prepOf(v); return !!P && P.st === "s" && goals(v).some((g) => g.u === 10 && (g.done || 0) >= 3); };
+  const settleShort = (v) => { try { return !!v.settleTo && settlersHome(v) >= 3 && cpLeft() === 0 && !!(v.stock && v.stock.res) && v.stock.res.some((x) => x != null && x < 800); } catch (e) { return false; } };
+  function prepBusy(v) { const P = prepOf(v); return !!P && (P.st === "ok" ? settleShort(v) : !prepPaid(v)); }
   const prepVils = () => Object.keys(DB.villages).filter((d) => d !== "tek" && DB.villages[d].x != null).sort((a, b) => +a - +b);
   // 7.27.1: kural tek: her zaman en son alınan köy. İçinde Saray varsa Köşk kurulamaz, o zaman Saray 10
   function prepPick() {
@@ -2608,7 +2611,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     } else {
       const v = DB.villages[P.did] || {}, nm = v.name || P.did, g = goals(v).find((x) => x.u === 10) || {};
       if (ok) c.appendChild(el("div", "font-weight:800;color:#86efac", settlersHome(v) >= 3 ? nm + ": " + bname(P.gid) + " " + Math.max(rawLv(v, P.gid), P.L) + " seviye, 3 yerleşimci hazır. YENİ KÖYÜ KUR!" : nm + ": yerleşimciler köyden çıktı"));
-      else c.appendChild(el("div", "color:#e2e8f0", nm + ": " + (P.st === "b" ? bname(P.gid) + " " + rawLv(v, P.gid) + " → " + P.L + ", sonra 3 yerleşimci" : bname(P.gid) + " tamam, yerleşimci " + Math.max(g.done || 0, settlersHome(v)) + "/3") + ". Diğer inşaat ve asker durdu, yağma devam."));
+      else c.appendChild(el("div", "color:#e2e8f0", nm + ": " + (P.st === "b" ? bname(P.gid) + " " + rawLv(v, P.gid) + " → " + P.L + ", sonra 3 yerleşimci" : bname(P.gid) + " tamam, yerleşimci " + Math.max(g.done || 0, settlersHome(v)) + "/3") + (prepPaid(v) ? " eğitimde. Parası ödendi, inşaat ve asker devam ediyor." : ". Diğer inşaat ve asker durdu, yağma devam.")));
       c.appendChild(el("div", "color:#cbd5e1", pt + (v.settleTo ? " · hedef (" + v.settleTo.x + "|" + v.settleTo.y + "), puan yetince Betty gönderir" : "")));
       
       if (!ok) c.appendChild(bt("Hazırlığı durdur", "#7f1d1d", () => { if (!confirm("Hazırlık dursun mu? Köy normal planına döner.")) return; mutate((d) => { d.run.prep = null; d.run.prepOff = prepVils().length; const o = d.villages[P.did]; if (o) { o.goals = (o.goals || []).filter((x) => x.u !== 10); o.buildNext = 0; o.trainNext = 0; } }); log("info", "🏘️ Yeni köy hazırlığını sen durdurdun"); render(); }));
