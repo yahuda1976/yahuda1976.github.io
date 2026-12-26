@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.48.3
+// @version      7.48.4
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.48.3";
+  const VER = "7.48.4";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1675,7 +1675,9 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // depolar doluyken ilk biz varırız. En hızlı birlikle hesaplanır (yavaşı zaten daha geç varır). Vahaya gidilmez: hayvanlar ateşkes bitince yeniden sayılmalı. 40 dakikadan uzak yol sonraya kalır
   // 7.48.3: her birlik KENDİ hızıyla: kılıçlı erken, atlı geç çıkar, ikisi de bitişten 1 dk sonra varmaya başlar
   const truceU = (u, d, did) => !truceHit(now()) || now() + travelMin(u, d, did) * MIN >= truce().to + MIN; // bu birlik şimdi çıkarsa ateşkes içinde varmaz
-  const truceEarly = (d, did) => { const t = truce(); if (!t || now() < t.from) return false; return [1, 2, 3, 4, 5, 6].some((u) => { if (!raidOk(u)) return false; const f = ustat(u).inf, w = travelMin(u, d, did); return w <= (f ? 55 : 40) && !(f && d > cfg().infR) && truceU(u, d, did); }); };
+  // 7.48.4 (kullanıcı 26.12): ateşkeste depolar doldu: her oyuncu köyüne ateşkesten sonraki İLK sefer en az 5 atlı ya da 8 kılıçlı. O köye bir kere gidilince (ya da bitişten 2 saat sonra) kendiliğinden eski kurala döner
+  const truceMin = (o, u) => { const W = DB.run.truceW, st = ustat(u); return o.kind === "inact" && W && st && now() >= W.from && now() < W.to + 120 * MIN && Math.max(0, ...Object.values(o.last || {})) < W.from ? (st.inf ? 8 : 5) : 0; };
+  const truceEarly = (d, did) => { const t = truce(); if (!t || now() < t.from) return false; return [1, 2, 3, 4, 5, 6].some((u) => { if (!raidOk(u)) return false; const f = ustat(u).inf, w = travelMin(u, d, did); return w <= (f ? 80 : 40) && !(f && d > cfg().infR) && truceU(u, d, did); }); };
   const dm = (t) => { const d = new Date(t); return two(d.getDate()) + "." + two(d.getMonth() + 1) + " " + clock(t); };
   let truceAt = 0;
   function truceRead() {
@@ -2157,6 +2159,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         if (need == null) { await sleep(rnd(250, 600)); continue; }
         // 7.13.2: vaha başına az asker: ilk sefer 3 (ayardaki sayı), sonra rapora göre; dolu dönerse artar, boş dönerse azalır
         if (o.kind === "inact" && defOf(o.k)) { const w = safeN(o.k, u); if (H[u] < w || w > c.orMaxSend) continue; need = Math.max(need, w); }
+        need = Math.max(need, truceMin(o, u));
         const n = Math.min(H[u], c.orMaxSend, need);
         const P = await atkPrepare({ x: o.x, y: o.y, waves: [{ tr: { [u]: n }, ev: 4 }] }, F.f).catch((e) => ({ error: e.message }));
         const L = OAS.list[o.k];
@@ -2270,7 +2273,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     for (const o of T) {
       if (done[o.k] || out.length >= 400 || (taken && taken[o.k]) || hard.includes(o)) continue;
       let u = only ? (H[only] >= c.orMin ? only : 0) : o.d <= c.infR ? (oFast(best(true), o) && best(true)) || best(false) : best(false); if (truceHit(now())) u = +(Object.keys(H).map(Number).filter((x) => !(only && x !== only) && H[x] >= c.orMin && (o.d <= c.infR || !ustat(x).inf) && truceU(x, o.d, did)).sort((a, b) => travelMin(a, o.d, did) - travelMin(b, o.d, did))[0] || 0); if (!u || !oFast(u, o)) continue; // yakın: kılıçlı, yoksa hemen atlı
-      const n = Math.min(H[u], c.orMaxSend, sendN(o, did)); H[u] -= n; done[o.k] = 1; if (taken) taken[o.k] = 1;
+      const n = Math.min(H[u], c.orMaxSend, Math.max(truceMin(o, u), sendN(o, did))); H[u] -= n; done[o.k] = 1; if (taken) taken[o.k] = 1;
       const units = {}; for (let i = 1; i <= 10; i++) units["t" + i] = i === u ? n : 0;
       out.push({ k: o.k, x: o.x, y: o.y, u, n, units, pl: o.kind === "inact", nw: o.kind === "inact" && !(o.nNext || {})[did] });
     }
