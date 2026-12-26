@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.48.5
+// @version      7.48.6
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.48.5";
+  const VER = "7.48.6";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1926,6 +1926,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     saveOas(); if (ok) { const R = BOOK.roll; if (R) R.p = []; BK.dirty = 1; mutate((d) => { d.run.stopP = 0; d.run.glNext = 0; for (const id in d.villages) d.villages[id].raidNext = 0; }); }
     log(ok ? "ok" : "info", "📄 " + n + " eski kayıplı rapor okundu: " + ok + " boş köyün savunma gücü öğrenildi, " + tr + " köyde asker varmış" + (ok ? ". Bundan sonra oralara kimse ölmeyecek kadar kalabalık gidilecek, asker yetmezse hiç gidilmeyecek" : ""));
   }
+  if (!DB.run.mig7486) mutate((d) => { d.run.mig7486 = 1; if (/^ts20\./.test(HOST)) { d.cfg.npcOn = true; d.cfg.npcHub = true; } }); // kullanıcı 26.12 onayladı: 20'de başkentte NPC ile atlı
   if (!DB.run.mig7460) mutate((d) => { d.run.mig7460 = 1; if (/^ts31\./.test(HOST) && (d.cfg.infR || 10) < 15) d.cfg.infR = 15; }); // kullanıcı 26.12: 31'de kılıçlı 15 kareye kadar, ötesi atlı
   if (!DB.run.mig7459) mutate((d) => { d.run.mig7459 = 1; d.run.inaForce = 1; }); // büyüyen birliksiz köyler için tarama bir kere hemen yapılsın
   // Tek rapordan ders: kayıp → beklet, dolu → 2 katı, az → ganimete yetecek kadar. true: hedef bekletildi
@@ -5673,11 +5674,11 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const tot = s.res.reduce((a, b) => a + b, 0);
       const isHub = did === c.hubDid, npcHere = c.npcOn && (!c.npcHub || isHub);
       // 7.12.2: merkezde asker basmayı tek bir kaynak engelliyorsa (ör. kil bitti, tahıl bol) taşmayı beklemeden dengele
-      const hubStuck = npcHere && isHub && !queuesFull(v) && activeGoals(v).length > 0 && lo < 0.12 && tot >= (s.wh * 3 + s.gr) * 0.35;
+      const hubStuck = npcHere && isHub && !queuesFull(v) && activeGoals(v).length > 0 && lo < 0.12 && tot >= Math.min((s.wh * 3 + s.gr) * 0.35, /^ts20\./.test(HOST) && cavFirst(v) && gday().npc < 6 ? 20000 : Infinity); // 7.48.6 (kullanıcı 26.12): 20'de atlı hedefi dolana kadar 20 bin kaynakta takas, günde en çok 6
       if (fr[hi] < c.ofFill / 100 && !hubStuck) continue;
       if (lo > 0.5) continue; // hepsi doluysa normal harcama yeter
       if (npcHere && gday().npc < c.npcMaxPerDay && npcPlaces(v).length && !((v.npcNext || 0) > now())) {
-        const g = activeGoals(v).find((x) => UNITS[x.u] && trainable(v, x)) || activeGoals(v).find((x) => UNITS[x.u]); const uc = g ? uCost(g.u) : null;
+        const g = activeGoals(v).filter((x) => UNITS[x.u] && trainable(v, x)).sort(byQueue(v))[0] || activeGoals(v).find((x) => UNITS[x.u]); const uc = g ? uCost(g.u) : null;
         let cost = [0, 0, 0, 0];
         if (uc) { const k = Math.floor(tot * 0.9 / uc.reduce((a, b) => a + b, 0)); cost = uc.map((x, i) => Math.min(x * k, Math.floor(cap[i] * 0.95))); }
         vset(did, (o) => { o.ofActAt = now() + 30 * MIN; o.trainNext = now() + 2 * MIN; });
