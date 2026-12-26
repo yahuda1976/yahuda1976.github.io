@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.41.0
+// @version      7.41.1
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.41.0";
+  const VER = "7.41.1";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1627,7 +1627,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // Oyuncu köyüne nüfusa göre asker: 100'e kadar 2, 150'ye kadar 3, üstüne 4. Dolu dönen köye rapordan öğrenilen kadar artar
   const popN = (p) => (!p || p <= 100 ? 2 : p <= 150 ? 3 : 4);
   const firstN = (o) => (o.kind === "inact" ? Math.max(cfg().orMin, popN(o.pop)) : cfg().orEmpty);
-  const sendN = (o, did) => { const l = (o.nNext || {})[did]; return Math.max(o.wallN || 0, o.kind === "inact" ? firstN(o) : cfg().orMin, l || firstN(o)); };
+  const sendN = (o, did) => { const l = (o.nNext || {})[did]; return Math.max(o.wallN || 0, o.kind === "inact" ? firstN(o) : cfg().orMin, (o.fx && l ? Math.min(l, 10) : l) || firstN(o)); };
   // 7.22: boş köyün de savunması var (sur + köşk/saray). Raporda "savaş gücü" olarak yazar. Oyunun formülü: yağmada kayıp = n·x/(1+x), x = (savunma/saldırı)^1,5.
   // Ölü sayısı yarımın altına inince kimse ölmez: n > 4·(savunma/birliğin gücü)^3
   const defOf = (k) => { const q = (OAS.defs || {})[k]; return q && now() - q[2] < 7 * 1440 * MIN ? q : null; };
@@ -1824,6 +1824,12 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     log(ok ? "ok" : "info", "📄 " + n + " eski kayıplı rapor okundu: " + ok + " boş köyün savunma gücü öğrenildi, " + tr + " köyde asker varmış" + (ok ? ". Bundan sonra oralara kimse ölmeyecek kadar kalabalık gidilecek, asker yetmezse hiç gidilmeyecek" : ""));
   }
   // Tek rapordan ders: kayıp → beklet, dolu → 2 katı, az → ganimete yetecek kadar. true: hedef bekletildi
+  // Bir dahaki sefere kaç asker: dolu döndüyse O RAPORDAKİ askerin 2 katı (yolda daha kalabalık bir sefer olabilir), değilse gelene yetecek kadar
+  function nextN(r, u, n, old) {
+    const p = Math.max(1, (ustat(u) || {}).p || 50), cap = r.cap || n * p; if (!cap) return cfg().orEmpty;
+    if (r.total >= cap * 0.95) return Math.max(1, Math.round(cap / p)) * 2;
+    return Math.ceil((Math.max(r.total, old > r.total && old < r.total * 3 ? (old + r.total) / 2 : 0) * 1.15) / p);
+  }
   function learnRow(k, L, did, r, u0) {
     const c = cfg(), u = (L.su || {})[did] || u0 || 4, n = (L.sent || {})[did] || 0; for (const q of ["rep", "nNext"]) L[q] = L[q] || {};
     { const v = DB.villages[did] || {}, tw = DB.run.truceW || DB.run.truce, at = ((L.last || {})[did] || 0) + (v.x != null ? travelMin(u, dist(L, v)) : 0) * MIN; if (tw && at > tw.from && at < tw.to) { L.rep[did] = r.id; return false; } } // ateşkeste boş dönen yağmadan ders çıkarılmaz
@@ -1842,8 +1848,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       log("info", "🧱 (" + k + ") " + (r.def === 0 ? "köyde asker yok ama " : "") + n + " askerden ölen oldu (sur ya da çit olabilir): bir dahaki sefere " + L.wallN + " asker"); L.loot = r.total; return false;
     }
     if (L.wallN && n >= L.wallN && L.lossN) { L.lossN = 0; log("ok", "🧱 (" + k + ") " + n + " askerle kayıp yok: buraya artık en az " + L.wallN + " asker gidecek"); }
-    const cap = r.cap || n * ((ustat(u) || {}).p || 50), nn = cap && r.total >= cap * 0.95 ? (n || c.orEmpty) * 2 : Math.ceil((r.total * 1.15) / Math.max(1, (ustat(u) || {}).p || 50));
-    L.nNext[did] = Math.max(c.orMin, Math.min(c.orMaxSend, nn)); L.loot = r.total; return false;
+    L.nNext[did] = Math.max(c.orMin, Math.min(c.orMaxSend, nextN(r, u, n, L.loot))); L.loot = r.total; delete L.fx; return false;
   }
   // ================================================================== 7.18: BETTY'NİN DEFTERİ (ileride öğrenmek için kayıt)
   const BKEY = "betty7book:" + HOST;
@@ -1872,9 +1877,22 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const out = []; for (const k in OAS.list) { const o = OAS.list[k]; let did = null, t = 0; for (const q in o.last || {}) if (o.last[q] > t) { t = o.last[q]; did = q; } const v = DB.villages[did]; if (!v || v.x == null || !((o.sent || {})[did])) continue; const ar = t + travelMin((o.su || {})[did] || 4, dist(o, v)) * MIN + 45000; if (now() > ar && now() - ar < 8 * 60 * MIN && (o.readAt || 0) < ar) out.push({ k, did, ar }); }
     return out.sort((a, b) => a.ar - b.ar);
   }
-  const bookDue = () => (!DB.run.defScan && cfg().inOn ? 0 : !Object.keys(OAS.list).length ? Infinity : Math.min((DB.run.bookIdle || 0) + 10 * MIN, (DB.run.tileApiBad || 0) > now() ? Infinity : bookWait().length ? DB.run.bookNext || 0 : Infinity));
+  const bookDue = () => (!DB.run.defScan && cfg().inOn ? 0 : !Object.keys(OAS.list).length ? Infinity : Math.min((DB.run.bookIdle || 0) + 10 * MIN, (DB.run.tileApiBad || 0) > now() ? Infinity : bookWait().length || fxList().length ? DB.run.bookNext || 0 : Infinity));
+  // 7.41.1: yanlış "dolu döndü" yüzünden şişen asker sayıları gerçek raporlardan bir kere yeniden hesaplanır
+  const fxList = () => Object.keys(OAS.list).filter((k) => OAS.list[k].fx);
+  async function fxRun() {
+    let n = 0; const c = cfg();
+    for (const k of fxList().slice(0, 12)) {
+      const L = OAS.list[k], tile = await tileGet(L.x, L.y).catch(() => null); if (!tile) break; const R = tileRows(tile), a = R[0]; delete L.fx; n++;
+      for (const did in L.nNext || {}) { if (!(L.nNext[did] >= 8)) continue; const u = (L.su || {})[did] || 4; if (!a) { delete L.nNext[did]; continue; } L.nNext[did] = Math.max(c.orMin, Math.min(c.orMaxSend, nextN(a, u, 0, (R[1] || {}).total))); L.loot = a.total; L.rep = L.rep || {}; L.rep[did] = a.id; }
+      await sleep(rnd(200, 400));
+    }
+    saveOas(); const left = fxList().length; mutate((d) => { d.run.fxN = (d.run.fxN || 0) + n; d.run.bookNext = now() + 3000; });
+    if (!left && n) log("ok", "🏹 " + DB.run.fxN + " hedefin asker sayısı gerçek raporlardan yeniden hesaplandı");
+  }
   async function bookRun() {
     if (!DB.run.defScan && cfg().inOn) { await defScan(); return; }
+    if (!((DB.run.tileApiBad || 0) > now()) && fxList().length) { await fxRun(); return; }
     if (now() - (DB.run.bookIdle || 0) >= 10 * MIN) { // 10 dakikada bir: evde kaç asker yatıyor, saldırı var mı, dünün özeti
       const D = bday(now()); D.ic++; for (const did in DB.villages) if (DB.villages[did].raidOn) D.is += idleOf(did);
       for (const did in DB.run.attacks || {}) { const A = DB.run.attacks[did], m = Math.round((A.arrive || now()) / 60000); if (!BOOK.atk.some((q) => q[1] === did && Math.abs(q[0] - m) < 5)) BOOK.atk = [[m, did]].concat(BOOK.atk).slice(0, 100); }
@@ -2025,6 +2043,9 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const tapEl = (e) => { for (const t of ["mousedown", "mouseup", "click"]) e.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })); };
   const until = async (fn, ms) => { const t = now(); for (;;) { let r = null; try { r = fn(); } catch (e) { /* yok */ } if (r) return r; if (now() - t > ms) return null; await sleep(250); } };
   // Listedeki "son yağma"dan öğren: dolu döndüyse 2 katı, değilse gelen ganimete yetecek kadar; kayıp varsa beklet
+  // 7.41.1: "1300" ganimet ile yanındaki "Σ 0" yapışık okunup 13000 sanılıyordu (hep "dolu döndü" → hep 2 katı). Her kutu ayrı okunur
+  const lootNums = (cell, link) => $$("*", cell).filter((x) => !x.firstElementChild && !link.contains(x)).map((x) => clean(x.textContent || "").trim()).filter((t) => /^\d[\d.,\s]*$/.test(t)).map(num);
+  const lootCap = (cell) => { for (const x of [cell].concat($$("*", cell))) for (const a of Array.from(x.attributes || [])) if (/maximumCapacity/.test(a.value)) { const d = new DOMParser().parseFromString(a.value, "text/html"), m = clean((($(".maximumCapacity", d) || {}).textContent) || "").match(/(\d[\d.,]*)\s*$/); if (m) return num(m[1]); } return null; };
   function glLearn(e) {
     const w = glWrap(e), c = cfg(), did = ((DB.run.glL || {})[ctext(e)] || {}).did; if (!w || !did) return;
     for (const tr of $$("tr", w)) {
@@ -2032,9 +2053,9 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       const m = (a.getAttribute("href") || "").match(/[?&]x=(-?\d+)&(?:amp;)?y=(-?\d+)/), id = ((r.getAttribute("href") || "").match(/[?&]id=([^&]+)/) || [])[1]; if (!m || !id) continue;
       const L = OAS.list[+m[1] + "|" + +m[2]]; if (!L) continue; for (const k of ["rep", "nNext", "sent", "su"]) L[k] = L[k] || {};
       const rid = id.split("|")[0]; if (String(L.rep[did] || "").split("|")[0] === rid) continue;
-      const cell = r.closest("td") || tr, nums = (ctext(cell).replace(ctext(r), " ").match(/\d[\d.,]*/g) || []).map(num), lost = /attack_(lost|won_withLosses)|iReport[23]\b/.test(cell.innerHTML); if (!nums.length && !lost) continue;
+      const cell = r.closest("td") || tr, nums = lootNums(cell, r), lost = /attack_(lost|won_withLosses)|iReport[23]\b/.test(cell.innerHTML); if (!nums.length && !lost) continue;
       if (lost) continue; // kayıplı olanın ayrıntısı pencereden okunur
-      const row = { id: rid, total: nums[0] || 0, cap: (L.sent[did] || 0) * ((ustat(L.su[did]) || {}).p || 0) || null, lost };
+      const row = { id: rid, total: nums[0] || 0, cap: lootCap(cell) || (L.sent[did] || 0) * ((ustat(L.su[did]) || {}).p || 0) || null, lost };
       try { rstAdd(+m[1] + "|" + +m[2], L.kind || "oasis", [row]); } catch (x) { /* rapor */ } learnRow(+m[1] + "|" + +m[2], L, did, row); L.readAt = now();
     }
   }
@@ -6200,6 +6221,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   try { absorb(document, true); } catch (e) { /* ilk okuma */ }
   // 7.26: zaten bizim planın doğru aşamasında olan köyler "Baştan sona"ya geçer; başka plan seçili köye dokunulmaz
   if (!DB.run.mig7260) { const L = []; for (const did in DB.villages) { const v = DB.villages[did]; if (v.x != null && ["baskent", "besle", "yenikoy", "kultur"].indexOf(v.plan) >= 0 && stageOf(v) === v.plan) L.push(did); } mutate((d) => { for (const k of L) d.villages[k].plan = "oto"; d.run.mig7260 = 1; }); if (L.length) log("info", "🏁 " + L.map((k) => DB.villages[k].name || k).join(", ") + ": plan \"Baştan sona\" oldu, yapılan iş aynı"); }
+  if (!DB.run.mig7411) { for (const k in OAS.list) { const o = OAS.list[k]; if (Object.values(o.nNext || {}).some((x) => x >= 8)) o.fx = 1; } saveOas(); BOOK.roll = null; BOOK.tm = {}; BOOK.rb = {}; saveBook(); mutate((d) => { d.run.mig7411 = 1; d.run.bookNext = 0; }); }
   if (!DB.run.mig7280) mutate((d) => { d.run.mig7280 = 1; if (d.cfg.findR === 20) d.cfg.findR = 30; });
   if (!DB.run.started) { mutate((d) => { d.run.started = now(); }); log("ok", "Betty " + VER + " kuruldu (" + HOST + ")"); }
   renderBubble(); if (ui.open) try { render(); } catch (e) { ui.open = false; ui.view = "home"; render(); }
