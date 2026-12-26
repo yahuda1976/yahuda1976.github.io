@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.48.6
+// @version      7.48.7
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.48.6";
+  const VER = "7.48.7";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -623,7 +623,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     33: { c: [160, 100, 80, 60], u: 0, cp: 1, t: TM(3875), slot: 40 },
     34: { c: [155, 130, 125, 70], u: 2, cp: 1, t: TM(5950, 2, 0), p: { 15: 5 } },
     36: { c: [100, 100, 100, 100], u: 4, cp: 1, t: TM(2000), p: { 16: 1 }, multi: 1 },
-    37: { c: [80, 120, 70, 90], k: 1.33, u: 2, cp: 1, t: TM(2300), p: { 15: 3, 16: 1 } },
+    37: { c: [700, 670, 700, 240], k: 1.33, u: 2, cp: 1, t: TM(2300), p: { 15: 3, 16: 1 } },
     38: { c: [650, 800, 450, 200], u: 1, cp: 1, t: TM(10875), p: { 15: 10 }, multi: 1 },
     39: { c: [400, 500, 350, 100], u: 1, cp: 1, t: TM(8875), p: { 15: 10 }, multi: 1 },
   };
@@ -831,8 +831,11 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
   const isHubV = (v) => { const h = DB.villages[cfg().hubDid]; return !!h && (h === v || (v.x != null && v.x === h.x && v.y === h.y)); };
   // Planın sıradaki işi (look: kaç adım ileri bakılsın)
+  // 7.48.7 (kullanıcı 26.12, ACİL): 20'de %50 tahıl vahası (11|65) için başkentte Kahraman Kışlası 10. Bitene kadar o köyde başka inşaat, asker, silah ve kutlama kaynak yemez. 10. seviye sıraya girince kendiliğinden biter
+  const hmRush = (v) => { try { return !!v && (!!v.capital || isHubV(v)) && /^ts20\./.test(HOST) && rawLv(v, 37) >= 1 && lvOf(villageState(v), 37) < 10; } catch (e) { return false; } };
   function nextTargets(v, max) {
     if (prepBusy(v)) return prepTargets(v);
+    if (hmRush(v)) { const S0 = villageState(v), t = needFor(S0, 37, 10, !!v.capital, 0); if (t) { t.cost = costOf(t.gid, t.to); t.secs = buildSecs(t.gid, t.to, lvOf(S0, 15) || 1); t.cp = cpGain(t.gid, t.to); t.why = "vaha için"; return [t]; } }
     const planKey = planOf(v);
     const steps = planKey === "liste" ? (v.list || []) : PLANS[planKey].steps;
     const S = villageState(v);
@@ -1323,7 +1326,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
 
   // --- EĞİTİM
-  const canTrain = (v) => (!v.trainOff || prepBusy(v)) && !celHold(v) && !prepSoon(v) && !starving(v) && activeGoals(v).some((g) => trainable(v, g));
+  const canTrain = (v) => !hmRush(v) && (!v.trainOff || prepBusy(v)) && !celHold(v) && !prepSoon(v) && !starving(v) && activeGoals(v).some((g) => trainable(v, g));
   const tarlaTurn = (v) => planOf(v) === "askertarla" && v.turn === "tarla" && cfg().buildOn && now() - (v.turnAt || 0) < 45 * MIN;
   function trainDue() {
     if (job() && job().type === "train") return 0;
@@ -1435,7 +1438,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   addTask({ id: "train", name: "Asker eğitimi", navigates: true, enabled: () => cfg().trainOn, due: trainDue, run: trainRun });
 
   // --- ARAŞTIRMA (Akademi)
-  const resPending = (v) => { if (prepBusy(v)) return []; const L = Object.keys(v.needRes || {}).map(Number).filter((u) => v.needRes[u]); if (cfg().fdOn && v.fdOn && lvOf(villageState(v), 22) >= 1 && !fdGone(v, 22)) for (const g of goals(v)) if (UNITS[g.u] && !UNITS[g.u].noRes && g.u <= 8 && !(v.resOk || {})[g.u] && L.indexOf(g.u) < 0) L.push(g.u); return L.filter((u) => !((v.resWait || {})[u] > now()) && !reqMissing(v, u).length); };
+  const resPending = (v) => { if (prepBusy(v) || hmRush(v)) return []; const L = Object.keys(v.needRes || {}).map(Number).filter((u) => v.needRes[u]); if (cfg().fdOn && v.fdOn && lvOf(villageState(v), 22) >= 1 && !fdGone(v, 22)) for (const g of goals(v)) if (UNITS[g.u] && !UNITS[g.u].noRes && g.u <= 8 && !(v.resOk || {})[g.u] && L.indexOf(g.u) < 0) L.push(g.u); return L.filter((u) => !((v.resWait || {})[u] > now()) && !reqMissing(v, u).length); };
   function resDue() {
     if (job() && job().type === "res") return 0;
     let s = Infinity;
@@ -1477,7 +1480,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     return L;
   }
   const stockFill = (v) => { const s = v.stock; if (!s) return 0; return (s.res[0] + s.res[1] + s.res[2]) / (3 * (s.wh || 1)); };
-  const smithPending = (v) => !prepBusy(v) && !fdGone(v, 13) && lvOf(villageState(v), 13) >= 10 && // 7.12: silah geliştirmeleri Demirci 10'dan sonra
+  const smithPending = (v) => !prepBusy(v) && !hmRush(v) && !fdGone(v, 13) && lvOf(villageState(v), 13) >= 10 && // 7.12: silah geliştirmeleri Demirci 10'dan sonra
      stockFill(v) * 100 >= cfg().smMinFill ? smithList(v).filter((x) => (x.lv != null ? x.lv : ((v.smithLv || {})[x.u] || 0)) < x.to) : [];
   function smithDue() {
     if (job() && job().type === "smith") return 0;
@@ -3482,7 +3485,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   function celOf(v) { return v.cel === null ? null : v.cel && v.cel !== "auto" ? v.cel : cfg().celAuto ? "small" : null; }
   // 7.36.1: yerleşimci hazırlığı sürerken, köy hakkına yetişmeyecek kutlama yapılmaz: mal yerleşimciye gider
   const celWait = (v) => { const P = DB.run.prep; if (!P || P.st === "ok" || v.cel === "small" || v.cel === "great") return false; const l = cpLeft(); return l == null || l < ((v.celInfo && v.celInfo.ms) || 24 * 60 * MIN); };
-  const celCan = (v) => !!celOf(v) && !celWait(v) && !prepBusy(v) && lvOf(villageState(v), 24) >= (celOf(v) === "great" ? 10 : 1);
+  const celCan = (v) => !!celOf(v) && !celWait(v) && !prepBusy(v) && !hmRush(v) && lvOf(villageState(v), 24) >= (celOf(v) === "great" ? 10 : 1);
   function celDue() {
     if (job() && job().type === "cel") return 0;
     let s = Infinity;
@@ -4622,6 +4625,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
   function shipTarget(v, did) {
     if (v.shipOff || prepBusy(v) || (!v.shipTo && youngV(v))) return null; // büyüyen yeni köy kaynağını kendine harcar
+    if (hmRush(v)) return null; { const R = cfg().hubDid; if (R && R !== did && hmRush(DB.villages[R]) && shipPlan(v, did, R)) return R; } // 7.48.7: vaha için Kahraman Kışlası bitene kadar bütün köyler başkente
     if (v.shipTo && v.shipTo !== cfg().hubDid) return v.shipTo;
     { const P = DB.run.prep; if (P && P.st !== "ok" && P.did !== did && DB.villages[P.did] && shipPlan(v, did, P.did)) return P.did; } // 7.35: hazırlık sürerken önce o köye
     { const Y = Object.keys(DB.villages).filter((d) => d !== did && youngV(DB.villages[d])).sort((a, b) => +b - +a).find((d) => shipPlan(v, did, d)); if (Y) return Y; } // 7.36: malı olan her köy önce büyüyen yeni köyü doyurur, artan başkente gider
@@ -5667,7 +5671,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (c.npcOn && c.npcHub && !(c.hubDid && DB.villages[c.hubDid]) && DB.run.hubAuto && !DB.run.npcHubWarn) { mutate((d) => { d.run.npcHubWarn = 1; }); log("warn", "🪙 NPC takası sadece merkez köyde yapılır ama merkez köy seçilmemiş: köyün Pazar bölümünden 'Bu köy başkent' düğmesini aç"); }
     for (const did in DB.villages) {
       const v = DB.villages[did]; const s = v.stock; if (!s || now() - (v.stockAt || 0) > 30 * MIN) continue;
-      if ((v.ofActAt || 0) > now()) continue;
+      if ((v.ofActAt || 0) > now() || hmRush(v)) continue;
       const cap = [s.wh, s.wh, s.wh, s.gr], fr = s.res.map((r, i) => r / (cap[i] || 1));
       const hi = fr.indexOf(Math.max.apply(null, fr));
       const lo = Math.min.apply(null, fr);
