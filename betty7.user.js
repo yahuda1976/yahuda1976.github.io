@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.48.2
+// @version      7.48.3
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.48.2";
+  const VER = "7.48.3";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1673,7 +1673,9 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const truceHit = (at) => { const t = truce(); return !!t && at > t.from - 3 * MIN && at < t.to + 2 * MIN; };
   // 7.48.2: oyun ateşkeste asker göndermeye izin veriyor (26.12 gerçek oyunda bakıldı), sadece ateşkes içinde VARAN savaşmıyor. O yüzden oyuncu köyüne varışı bitişten en az 1 dk sonraya denk gelen sefer önceden çıkar:
   // depolar doluyken ilk biz varırız. En hızlı birlikle hesaplanır (yavaşı zaten daha geç varır). Vahaya gidilmez: hayvanlar ateşkes bitince yeniden sayılmalı. 40 dakikadan uzak yol sonraya kalır
-  const truceEarly = (d, did) => { const t = truce(); if (!t || now() < t.from) return false; const W = [1, 2, 3, 4, 5, 6].filter((u) => raidOk(u)).map((u) => travelMin(u, d, did)); const w = W.length ? Math.min(...W) : 0; return w > 0 && w <= 40 && now() + w * MIN >= t.to + MIN; };
+  // 7.48.3: her birlik KENDİ hızıyla: kılıçlı erken, atlı geç çıkar, ikisi de bitişten 1 dk sonra varmaya başlar
+  const truceU = (u, d, did) => !truceHit(now()) || now() + travelMin(u, d, did) * MIN >= truce().to + MIN; // bu birlik şimdi çıkarsa ateşkes içinde varmaz
+  const truceEarly = (d, did) => { const t = truce(); if (!t || now() < t.from) return false; return [1, 2, 3, 4, 5, 6].some((u) => { if (!raidOk(u)) return false; const f = ustat(u).inf, w = travelMin(u, d, did); return w <= (f ? 55 : 40) && !(f && d > cfg().infR) && truceU(u, d, did); }); };
   const dm = (t) => { const d = new Date(t); return two(d.getDate()) + "." + two(d.getMonth() + 1) + " " + clock(t); };
   let truceAt = 0;
   function truceRead() {
@@ -2135,7 +2137,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const H = F.home, left = () => Object.keys(H).reduce((a, u) => a + (H[u] >= c.orMin ? H[u] : 0), 0);
     let every = c.orEvery; const list = () => raidTargets(v, every).filter((o) => !used[o.k] && !(o.kind !== "inact" && Object.keys(o.animals || {}).length && now() - (o.seen || 0) < 60 * MIN));
     // hedefe hangi birlik: yakına piyade, uzağa atlı; atlı kalmadıysa boştaki piyade biraz daha uzağa
-    const unitFor = (d, any, o) => { const u = unitFor0(d, any); if (!o || oFast(u, o)) return u; let cav = 0; for (const k in H) if (H[k] >= c.orMin && !ustat(+k).inf && (!cav || H[k] > H[cav])) cav = +k; return cav && oFast(cav, o) ? cav : 0; };
+    const unitFor = (d, any, o) => { const u = unitFor1(d, any, o); if (!truceHit(now())) return u; return +(Object.keys(H).map(Number).filter((x) => H[x] >= c.orMin && (d <= c.infR || !ustat(x).inf) && truceU(x, d, did)).sort((a, b) => travelMin(a, d, did) - travelMin(b, d, did))[0] || 0); };
+    const unitFor1 = (d, any, o) => { const u = unitFor0(d, any); if (!o || oFast(u, o)) return u; let cav = 0; for (const k in H) if (H[k] >= c.orMin && !ustat(+k).inf && (!cav || H[k] > H[cav])) cav = +k; return cav && oFast(cav, o) ? cav : 0; };
     const unitFor0 = (d, any) => {
       let inf = 0, cav = 0; for (const k in H) { const u = +k; if (H[u] < c.orMin) continue; if (only) return u; if (ustat(u).inf) { if (!inf || H[u] > H[inf]) inf = u; } else if (!cav || H[u] > H[cav]) cav = u; }
       if (d <= c.infR) return inf || cav; // yakın: önce kılıçlı, kılıçlı yoksa hemen atlı
@@ -2250,7 +2253,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const G = OAS.gather = OAS.gather || {}, gu = only || inFast();
     if (raidOk(gu, only) && !ustat(gu).inf) {
       const top = Math.max(12, Math.floor(unitCount(v, gu) * 0.3)); let hold = 0;
-      const rich = T.filter((o) => o.kind === "inact" && !(taken && taken[o.k]) && (crLeft(o) >= 900 || (o.hit && o.hit.m && ((o.nNext || {})[did] || 0) >= 12 && !(o.cr && o.cr.left != null && o.cr.left < 900 && now() - o.cr.t < 6 * 60 * MIN))));
+      const rich = T.filter((o) => o.kind === "inact" && !(taken && taken[o.k]) && truceU(gu, o.d, did) && (crLeft(o) >= 900 || (o.hit && o.hit.m && ((o.nNext || {})[did] || 0) >= 12 && !(o.cr && o.cr.left != null && o.cr.left < 900 && now() - o.cr.t < 6 * 60 * MIN))));
       const cur = G[did]; if (cur && cur.k && !rich.some((o) => o.k === cur.k)) delete G[did]; if (cur && cur.k) rich.sort((a, b) => (b.k === cur.k) - (a.k === cur.k));
       for (const o of rich) {
         const sf = safeN(o.k, gu), n = Math.min(c.orMaxSend, Math.max(sf, Math.min(top, sendN(o, did)))), g = G[did]; if (n < 12 || sf > top) continue;
@@ -2266,13 +2269,13 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const hard = T.filter((o) => o.kind === "inact" && defOf(o.k)); // savunması bilinen köyler en sona: kalabalık gidilir
     for (const o of T) {
       if (done[o.k] || out.length >= 400 || (taken && taken[o.k]) || hard.includes(o)) continue;
-      const u = only ? (H[only] >= c.orMin ? only : 0) : o.d <= c.infR ? (oFast(best(true), o) && best(true)) || best(false) : best(false); if (!u || !oFast(u, o)) continue; // yakın: kılıçlı, yoksa hemen atlı
+      let u = only ? (H[only] >= c.orMin ? only : 0) : o.d <= c.infR ? (oFast(best(true), o) && best(true)) || best(false) : best(false); if (truceHit(now())) u = +(Object.keys(H).map(Number).filter((x) => !(only && x !== only) && H[x] >= c.orMin && (o.d <= c.infR || !ustat(x).inf) && truceU(x, o.d, did)).sort((a, b) => travelMin(a, o.d, did) - travelMin(b, o.d, did))[0] || 0); if (!u || !oFast(u, o)) continue; // yakın: kılıçlı, yoksa hemen atlı
       const n = Math.min(H[u], c.orMaxSend, sendN(o, did)); H[u] -= n; done[o.k] = 1; if (taken) taken[o.k] = 1;
       const units = {}; for (let i = 1; i <= 10; i++) units["t" + i] = i === u ? n : 0;
       out.push({ k: o.k, x: o.x, y: o.y, u, n, units, pl: o.kind === "inact", nw: o.kind === "inact" && !(o.nNext || {})[did] });
     }
     // 7.43: kılıçlı boşta kalıyorsa 30 kareye kadar oyuncu köyüne o da gider (yavaş ama evde yatmasından iyi)
-    if (!only) for (const o of T.slice().sort((a, b) => a.d - b.d)) {
+    if (!only && !truceHit(now())) for (const o of T.slice().sort((a, b) => a.d - b.d)) {
       const u = best(true); if (!u) break; if (done[o.k] || out.length >= 400 || o.kind !== "inact" || o.d > 30 || (taken && taken[o.k]) || hard.includes(o)) continue;
       const n = Math.min(H[u], c.orMaxSend, Math.max(2, Math.ceil(sendN(o, did) * ((ustat(best(false) || 4) || {}).p || 75) / ((ustat(u) || {}).p || 45)))); H[u] -= n; done[o.k] = 1; if (taken) taken[o.k] = 1;
       const units = {}; for (let i = 1; i <= 10; i++) units["t" + i] = i === u ? n : 0; out.push({ k: o.k, x: o.x, y: o.y, u, n, units, pl: true });
@@ -2282,7 +2285,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const want = (o) => Math.min(...Object.keys(H).filter((u) => !(only && +u !== only) && (o.d <= c.infR || !ustat(+u).inf)).map((u) => safeN(o.k, +u)));
     for (const o of hard.sort((a, b) => want(a) - want(b))) {
       if (done[o.k] || (taken && taken[o.k]) || out.length >= 400) continue;
-      const u = Object.keys(H).map(Number).filter((x) => !(only && x !== only) && (o.d <= c.infR || !ustat(x).inf) && H[x] >= Math.max(safeN(o.k, x), sendN(o, did))).sort((a, b) => safeN(o.k, a) - safeN(o.k, b))[0]; if (!u) continue;
+      const u = Object.keys(H).map(Number).filter((x) => !(only && x !== only) && (o.d <= c.infR || !ustat(x).inf) && H[x] >= Math.max(safeN(o.k, x), sendN(o, did)) && truceU(x, o.d, did)).sort((a, b) => safeN(o.k, a) - safeN(o.k, b))[0]; if (!u) continue;
       const n = Math.max(safeN(o.k, u), sendN(o, did)); if (n > c.orMaxSend) continue; H[u] -= n; done[o.k] = 1; if (taken) taken[o.k] = 1;
       const units = {}; for (let i = 1; i <= 10; i++) units["t" + i] = i === u ? n : 0; out.push({ k: o.k, x: o.x, y: o.y, u, n, units, pl: true });
     }
@@ -2351,7 +2354,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         }
         saveOas(); if (back) try { await fetch("/dorf1.php?newdid=" + back, { credentials: "same-origin", cache: "no-store" }); } catch (e) { /* yok */ }
         if (!total) { glBadSet("başlat'a basıldı ama asker çıkmadı", 60 * MIN); goHome(); return; }
-        const nx = now() + Math.round(cfg().glEvery * MIN * (0.85 + Math.random() * 0.4));
+        const nx = now() + Math.round((truceHit(now()) ? Math.min(2, cfg().glEvery) : cfg().glEvery) * MIN * (0.85 + Math.random() * 0.4)); // ateşkes sonunda sıradaki köyler dakikası gelince çıksın
         if (j.man) log("ok", "✋ Seçtiklerine gönderildi. Bundan sonra Betty kendi sırasıyla devam ediyor (ilk tur en erken " + clock(nx) + ")");
         mutate((d) => { d.run.job = null; d.run.glNext = nx; d.run.glNote = null; if (j.man) d.run.man = null; }); vsetAll((o) => { o.raidNext = 0; o.raidNote = "Gold listesi gitti, sonraki tur " + clock(nx); }); await sleep(rnd(400, 800)); goHome();
       }
@@ -2387,7 +2390,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       let pick = null;
       for (const o of tg.slice(0, 6)) {
         let fresh = o;
-        const UF = unitForDist(v, o.d); if (!UF.u || !oFast(UF.u, o)) continue; const u = UF.u;
+        const UF = unitForDist(v, o.d); if (!UF.u || !oFast(UF.u, o) || !truceU(UF.u, o.d, did)) continue; const u = UF.u;
         if (o.kind !== "inact") try { const t = (await mapArea(o.x, o.y)).map(tileInfo).find((x) => x && x.x === o.x && x.y === o.y); if (t) { fresh = Object.assign({}, o, t); OAS.list[o.k] = Object.assign(OAS.list[o.k], t, { seen: now() }); } } catch (e) { /* eski bilgiyle devam */ }
         if (!fresh.free) { OAS.list[o.k].free = false; continue; }
         if (o.kind !== "inact" && Object.keys(fresh.animals || {}).length) { OAS.list[o.k].pause = now() + 60 * MIN; OAS.list[o.k].note = "hayvan var: " + beastText(fresh.animals); continue; } // 7.11.23: sadece tamamen boş vahaya
