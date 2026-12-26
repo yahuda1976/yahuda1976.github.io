@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.44.7
+// @version      7.44.8
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.44.7";
+  const VER = "7.44.8";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -2679,6 +2679,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       if (!ok) c.appendChild(bt("Hazırlığı durdur", "#7f1d1d", () => { if (!confirm("Hazırlık dursun mu? Köy normal planına döner.")) return; mutate((d) => { d.run.prep = null; d.run.prepOff = prepVils().length; const o = d.villages[P.did]; if (o) { o.goals = (o.goals || []).filter((x) => x.u !== 10); o.buildNext = 0; o.trainNext = 0; } }); log("info", "🏘️ Yeni köy hazırlığını sen durdurdun"); render(); }));
     }
     { const T = settleOf(prepVils()[0]).settleTo; if (T && !P) c.appendChild(el("div", "color:#86efac", "Yeni köyün yeri: (" + T.x + "|" + T.y + ")")); c.appendChild(bt(T ? "🌾 Yeri değiştir" : siteWanted() ? "📍 YENİ KÖYÜN YERİNİ SEÇ" : "🌾 Boş köy yeri bul", "#15803d", () => { ui.vdid = null; ui.view = "find"; render(); })); }
+    { const Q = newPlace(), W = DB.run.newName; if (Q) c.appendChild(bt(W && W.name ? "🏷️ Adı: " + W.name : "🏷️ Köyün adını yaz", "#6d28d9", () => askName(Q.x, Q.y))); }
     b.appendChild(c);
   }
   function readCP() {
@@ -2939,7 +2940,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const s2 = box("🏘️ YERLEŞİMCİ");
     const sh = settlersHome(v);
     s2.appendChild(el("div", "white-space:pre-line", "Hedef: " + (v.settleTo ? "(" + v.settleTo.x + "|" + v.settleTo.y + ")" : "yok") + " · evde " + sh + "/3 yerleşimci" + (v.settleNote ? "\n" + v.settleNote : "") + (cfg().settleOn ? "" : "\n⚠ Ayarlar → Genişleme → Yerleşimci gönderme kapalı") + "\n3 yerleşimci evde olunca hedefe gönderir. Kültür puanı yetmiyorsa oyun izin vermez, Betty 15 dk sonra tekrar dener."));
-    s2.appendChild(chip("Koordinat yaz", "#334155", () => { const a = prompt("Yeni köyün yeri (x|y)", v.settleTo ? v.settleTo.x + "|" + v.settleTo.y : ""); const m = a && clean(a).match(/(-?\d+)\D+(-?\d+)/); if (m) { setSettle(did, +m[1], +m[2]); render(); } }));
+    s2.appendChild(chip("Koordinat yaz", "#334155", () => { const a = prompt("Yeni köyün yeri (x|y)", v.settleTo ? v.settleTo.x + "|" + v.settleTo.y : ""); const m = a && clean(a).match(/(-?\d+)\D+(-?\d+)/); if (m) { setSettle(did, +m[1], +m[2]); askName(+m[1], +m[2]); render(); } }));
+    { const Q = newPlace(), W = DB.run.newName; if (Q) s2.appendChild(chip("🏷️ " + (W && W.name ? W.name : "Köyün adını yaz"), "#6d28d9", () => askName(Q.x, Q.y))); }
     if (v.settleTo) s2.appendChild(chip("Hedefi sil", "#7f1d1d", () => { vset(did, (o) => { o.settleTo = null; }); render(); }));
     // 7.10: merkez köy, baskınla çekme, bitir-yık, turnuva alanı
     const s7 = box("🏛️ MERKEZ KÖY");
@@ -2989,7 +2991,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       t.appendChild(el("div", "font-weight:800;color:" + (a.crop === 15 ? "#fde68a" : a.crop === 9 ? "#86efac" : "#e2e8f0"), (a.crop >= 9 ? "🌾 " + a.crop + (a.crop === 15 ? "'lik" : "'luk") : (FTYPE[a.f] || [a.crop]).join("-")) + "  (" + a.x + "|" + a.y + ")"));
       t.appendChild(el("div", "color:#94a3b8;font-size:12px", a.d + " kare" + (a.bonus ? " · tahıl +%" + a.bonus + " [" + a.oases.join(" ") + "]" : " · tahıl vahası yok")));
       r.appendChild(t);
-      r.appendChild(tap(el("div", "flex:none;padding:8px 11px;border-radius:8px;font-weight:700;font-size:12px;background:" + (on ? "#15803d" : "#334155"), on ? "✔ HEDEF" : "HEDEF"), () => { if (on || confirm("Yeni köy (" + a.x + "|" + a.y + ") yerine kurulsun mu?\n\n3 yerleşimci hazır ve kültür puanı yetince Betty yollar.")) { if (on) vset(settleDid(did), (o) => { o.settleTo = null; }); else setSettle(did, a.x, a.y); render(); } }));
+      r.appendChild(tap(el("div", "flex:none;padding:8px 11px;border-radius:8px;font-weight:700;font-size:12px;background:" + (on ? "#15803d" : "#334155"), on ? "✔ HEDEF" : "HEDEF"), () => { if (on || confirm("Yeni köy (" + a.x + "|" + a.y + ") yerine kurulsun mu?\n\n3 yerleşimci hazır ve kültür puanı yetince Betty yollar.")) { if (on) vset(settleDid(did), (o) => { o.settleTo = null; }); else { setSettle(did, a.x, a.y); askName(a.x, a.y); } render(); } }));
       b.appendChild(r);
     }
     if (L.length > n) b.appendChild(chip("Daha göster (" + (L.length - n) + ")", 0, () => { ui.fn = (ui.fn || 0) + 30; render(); }));
@@ -2998,6 +3000,37 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // 7.28: hedef, yerleşimciyi hazırlayan köye yazılır (hazırlık köyü ya da en son köy). Hedef seçmek tek başına asker/inşaat başlatmaz
   const settleDid = (did) => { const P = DB.run.prep, d = P && DB.villages[P.did] ? P.did : prepVils().pop(); return !cfg().prepOn || !d || settlersHome(DB.villages[did] || {}) >= 3 ? did : d; };
   const settleOf = (did) => DB.villages[settleDid(did)] || {};
+  // 7.44.8: YENİ KÖYÜN ADI. Yer seçilirken sorulur, köy kurulunca Betty adını oyunda kendisi değiştirir
+  const newPlace = () => { for (const d in DB.villages) { const v = DB.villages[d]; if (v.settleTo) return v.settleTo; if (v.settleSent && now() - v.settleSent.t < 48 * 60 * MIN) return v.settleSent; } return null; };
+  function askName(x, y) {
+    const W = DB.run.newName, old = W && W.x === x && W.y === y ? W.name : "", a = prompt("Yeni köyün adı ne olsun? (" + x + "|" + y + ")\nBoş bırakırsan oyunun verdiği ad kalır.", old); if (a == null) return;
+    const nm = clean(a).replace(/[<>"&]/g, "").replace(/\s+/g, " ").trim().slice(0, 20); mutate((d) => { d.run.newName = nm ? { x, y, name: nm, n: 0, next: 0 } : null; }); if (nm) log("info", "🏷️ (" + x + "|" + y + ") kurulunca adı " + nm + " olacak"); render();
+  }
+  const nameVil = () => { const W = DB.run.newName; return W ? Object.keys(DB.villages).find((d) => d !== "tek" && DB.villages[d].x === W.x && DB.villages[d].y === W.y) : null; };
+  function nameDue() {
+    // yeni köy kuruldu mu? (haber)
+    for (const d in DB.villages) { const q = DB.villages[d].settleSent; if (!q || q.ok) continue; const nd = Object.keys(DB.villages).find((k) => k !== "tek" && DB.villages[k].x === q.x && DB.villages[k].y === q.y); if (!nd) continue;
+      vset(d, (o) => { o.settleSent.ok = now(); }); log("ok", "🎉 Yeni köy kuruldu: (" + q.x + "|" + q.y + ")"); try { if (window.Notification && Notification.permission === "granted") new Notification("Betty: yeni köy kuruldu! 🎉", { body: "(" + q.x + "|" + q.y + ")", tag: "betty-newvil" }); } catch (e) { /* yok */ } beep(3); }
+    const W = DB.run.newName; if (!W) return Infinity; const did = nameVil(); if (!did) return Infinity;
+    if ((DB.villages[did].name || "") === W.name) { mutate((d) => { d.run.newName = null; }); if (W.n) log("ok", "🏷️ Köyün adı değişti: " + W.name + " (" + W.x + "|" + W.y + ")"); return Infinity; }
+    if (W.n >= 5) { mutate((d) => { d.run.newName = null; }); log("warn", "🏷️ Köyün adı değiştirilemedi: " + W.name + ". Oyunda köy adının yanındaki kalemden elle yazabilirsin"); return Infinity; }
+    return W.next || 0;
+  }
+  async function nameRun() {
+    const W = DB.run.newName, did = nameVil(); if (!W || !did || job()) return;
+    if (DB.activeDid !== did || now() - PAGE_AT > 2 * MIN) { if ((W.go || 0) >= 4) { mutate((d) => { d.run.newName.go = 0; d.run.newName.n = (W.n || 0) + 1; d.run.newName.next = now() + 5 * MIN; }); return; } mutate((d) => { d.run.newName.go = (W.go || 0) + 1; }); await sleep(rnd(800, 1600)); nav("/dorf1.php?newdid=" + did); return; }
+    await sleep(rnd(1000, 1800));
+    const cur = (DB.villages[did].name || "").toLowerCase(), norm = (e) => clean(e.value || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const inp = $("#sidebarBoxActiveVillage input, #villageName input, input.villageInput") || $$("input").find((e) => !(panel && panel.contains(e)) && (!e.type || e.type === "text") && cur && norm(e) === cur && !e.closest("#content, .contentContainer, #build"));
+    mutate((d) => { const w = d.run.newName; w.n = (w.n || 0) + 1; w.go = 0; w.next = now() + 25000; });
+    if (!inp || norm(inp) !== cur) { mutate((d) => { d.run.newName.next = now() + 3 * MIN; }); return; } // kutu bu köyün adını göstermiyorsa dokunma
+    inp.click(); inp.focus(); await sleep(400); setVal(inp, W.name.slice(0, inp.maxLength > 0 ? inp.maxLength : 20)); await sleep(rnd(500, 900));
+    const box = inp.closest("form") || inp.parentElement, bt = box && $$("button, input[type=submit]", box).find((x) => !x.disabled && !costsGold(x) && !/gold|cancel|close/i.test(x.className) && (x.offsetParent !== null || x.getBoundingClientRect().width > 0));
+    if (bt) bt.click();
+    else { for (const t of ["keydown", "keypress", "keyup"]) inp.dispatchEvent(new KeyboardEvent(t, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true })); await sleep(500); inp.blur(); }
+    actMark(); await sleep(2500); goHome("fields");
+  }
+  addTask({ id: "vname", name: "Yeni köyün adı", navigates: true, enabled: () => true, due: () => (job() ? Infinity : nameDue()), run: nameRun });
   function setSettle(did0, x, y) {
     const did = settleDid(did0);
     vset(did, (o) => {
