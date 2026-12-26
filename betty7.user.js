@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.45.4
+// @version      7.45.5
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.45.4";
+  const VER = "7.45.5";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -2872,6 +2872,20 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   addTask({ id: "settle", name: "Yerleşimci gönderme", navigates: true, enabled: () => cfg().settleOn, due: settleDue, run: settleRun });
 
   // --- Kaynak gönderme: fazlasını başka köye (pazar yeri)
+  // 7.45.5: mal vardığında karşı köyde ne olacak: şimdiki stok + yol boyunca kendi üretimi + yoldaki diğer mallar
+  const wayH = (a, b) => (a && b && a.x != null && b.x != null ? dist(a, b) / ((({ 1: 16, 2: 12, 3: 24, 6: 16, 7: 20, 8: 14 })[tribe()] || 16) * SPEED) : 0.5); // tüccarın yolu (saat)
+  function landStock(T, from) {
+    const s = T.stock, way = wayH(from, T);
+    const h = Math.min(4, Math.max(0, now() - (T.stockAt || now())) / (60 * MIN)) + way, cap = [s.wh, s.wh, s.wh, s.gr], inc = (T.incoming || []).filter((x) => x.at > now()).reduce((a, x) => a.map((n, i) => n + (x.res[i] || 0)), [0, 0, 0, 0]);
+    return s.res.map((x, i) => Math.max(0, Math.min(cap[i], x + (((s.prod || [])[i]) || 0) * h) + inc[i]));
+  }
+  // Yeni köy hazırlığında kalan toplam ihtiyaç: Köşk/Saray seviyeleri + basılacak yerleşimciler + köy kurma bedeli (750'şer). Bundan fazlası yollanmaz
+  function prepRest(T) {
+    const P = prepOf(T), C = (UNITS[10] || {}).c; if (!P || P.st === "ok" || !C) return null;
+    const lv = Math.max(rawLv(T, 26), rawLv(T, 25)), done = (goals(T).find((g) => g.u === 10) || {}).done || 0, n = [750, 750, 750, 750];
+    for (let to = lv + 1; to <= (P.L || 10); to++) costOf(P.gid || 25, to).forEach((x, i) => { n[i] += x; });
+    return n.map((x, i) => Math.ceil((x + C[i] * Math.max(0, 3 - done)) * 1.05));
+  }
   function shipPlan(v, did) {
     const c = cfg(); const T = DB.villages[arguments[2] || shipTarget(v, did)];
     if (!T || !v.stock) return null;
@@ -2879,9 +2893,10 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const cap = [s.wh, s.wh, s.wh, s.gr];
     const cr = celCan(v) && (v.celNext || 0) < now() + 2 * 60 * MIN && (v.celEnds || 0) < now() + 2 * 60 * MIN ? CELC[celOf(v)] : null; // sıradaki kutlamanın kaynağı yollanmaz
     let send = s.res.map((r, i) => Math.max(0, Math.floor(r - Math.max(keep * cap[i], cr ? cr[i] : 0))));
-    if (T.stock) { const tc = [T.stock.wh, T.stock.wh, T.stock.wh, T.stock.gr]; const inc = (T.incoming || []).filter((x) => x.at > now()).reduce((a, x) => a.map((n, i) => n + x.res[i]), [0, 0, 0, 0]); send = send.map((n, i) => Math.max(0, Math.min(n, Math.floor(tc[i] * 0.95 - T.stock.res[i] - inc[i])))); }
-    send = send.map((n) => Math.floor(n / 100) * 100);
-    return send.reduce((a, b) => a + b, 0) >= c.shipMin ? send : null;
+    if (T.stock) { const tc = [T.stock.wh, T.stock.wh, T.stock.wh, T.stock.gr], L = landStock(T, v), N = prepRest(T); send = send.map((n, i) => Math.max(0, Math.min(n, Math.floor(tc[i] * 0.95 - L[i]), N ? N[i] - L[i] : Infinity))); }
+    const pr = !!prepRest(T), have = s.res.map((x) => Math.floor(x / 100) * 100);
+    send = send.map((n, i) => pr ? Math.min(have[i], Math.ceil(n / 100) * 100) : Math.floor(n / 100) * 100);
+    return send.reduce((a, b) => a + b, 0) >= (pr ? 200 : c.shipMin) ? send : null; // hazırlıkta az eksik de tamamlanır
   }
   function shipDue() {
     if (job() && job().type === "ship") return 0;
@@ -2921,7 +2936,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         if (/merchant|händler|tüccar|marchand|mercad|mercant/i.test(er) && (er.match(/\d+/g) || []).some((x) => +x === 0)) { fail("Tüccarların hepsi yolda, dönünce gönderilecek", 12 * MIN); log("info", "🐫 " + (v.name || j.did) + ": tüccarların hepsi yolda, 12 dk sonra tekrar bakılacak"); goHome(); return; }
         if (er) { fail("Oyun kabul etmedi: " + er); log("warn", "🐫 Gönderilemedi: " + er); goHome(); return; } }
       vset(j.did, (o) => { if (j.route != null && o.routes && o.routes[j.route]) o.routes[j.route].note = clock(now()) + ": " + j.res.map(fmtN).join("/") + " gönderildi"; else { o.shipNext = now() + (youngV(T) || (DB.run.prep && DB.run.prep.did === j.to) ? Math.min(5, cfg().shipEvery) : cfg().shipEvery) * MIN; o.shipNote = "Gönderildi: " + j.res.map(fmtN).join("/") + " → " + (T.name || j.to); } });
-      vset(j.to, (o) => { o.incoming = (o.incoming || []).filter((x) => x.at > now()).concat([{ res: j.res, at: now() + 60 * MIN }]); });
+      vset(j.to, (o) => { o.incoming = (o.incoming || []).filter((x) => x.at > now()).concat([{ res: j.res, at: now() + Math.min(60, 5 + 120 * wayH(v, T)) * MIN }]); });
       setJob(null); log("ok", "🐫 " + (v.name || j.did) + " → " + (T.name || j.to) + ": " + j.res.map(fmtN).join(" / ")); goHome(); return;
     }
     if (DB.activeDid !== j.did && j.did !== "tek") { await sleep(rnd(1200, 2500)); nav("/dorf1.php?newdid=" + j.did); return; }
@@ -5591,7 +5606,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
         const to = (c.hubDid && tos.indexOf(c.hubDid) >= 0 && c.hubDid) || tos.sort((a, b) => { const A = DB.villages[a].stock, B = DB.villages[b].stock; return (A.res[hi] / ([A.wh, A.wh, A.wh, A.gr][hi] || 1)) - (B.res[hi] / ([B.wh, B.wh, B.wh, B.gr][hi] || 1)); })[0];
         if (!to) { vset(did, (o) => { o.ofActAt = now() + 60 * MIN; }); continue; }
         const T = DB.villages[to].stock, tc = [T.wh, T.wh, T.wh, T.gr][hi];
-        const amt = Math.floor(Math.min(s.res[hi] - cap[hi] * 0.6, tc * 0.9 - T.res[hi]) / 100) * 100;
+        const amt = Math.floor(Math.min(s.res[hi] - cap[hi] * 0.6, tc * 0.9 - landStock(DB.villages[to], v)[hi]) / 100) * 100;
         if (amt < 500) { vset(did, (o) => { o.ofActAt = now() + 60 * MIN; }); continue; }
         const plan = [0, 0, 0, 0]; plan[hi] = amt;
         vset(did, (o) => { o.ofActAt = now() + 45 * MIN; });
