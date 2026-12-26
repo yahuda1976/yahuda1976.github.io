@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.45.6
+// @version      7.45.7
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.45.6";
+  const VER = "7.45.7";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1657,7 +1657,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       list[k] = Object.assign({}, old, o, { seen: now() }); if (!hasBeast(o) && /^hayvan/.test(old.note || "")) { list[k].pause = 0; list[k].note = ""; }
     }
     for (const k in OAS.list) if (OAS.list[k].kind === "inact" && !list[k]) list[k] = OAS.list[k];
-    OAS = { list, at: now(), defs: OAS.defs, guard: OAS.guard, scout: OAS.scout, chk: OAS.chk }; saveOas(); /* 7.45.2: saatlik yağma kontrolünün sayacı taramada silinmesin */
+    OAS = { list, at: now(), defs: OAS.defs, guard: OAS.guard, scout: OAS.scout, chk: OAS.chk, chkF: OAS.chkF }; saveOas(); /* 7.45.2: saatlik yağma kontrolünün sayacı taramada silinmesin */
     vsetAll((o) => { o.raidNext = 0; }); // yeni vahalar bulundu: beklemeden yağmaya bak
     const free = Object.values(list).filter((o) => o.free).length;
     log("ok", "🗺️ Vaha taraması bitti: " + Object.keys(list).length + " vaha (" + free + " boşta), yarıçap " + R);
@@ -1933,7 +1933,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
   // Asker başına dakikada kazanç: sıra buna göre. Bilinmeyen hedef yarı dolu sayılır, denenince gerçeği öğrenilir
   function raidEff(o) {
-    const u = inFast(), p = (ustat(u) || {}).p || 50, t = Math.max(1, travelMin(u, o.d)), e = o.kind === "inact" ? rateLoot(o, t) : o.loot != null ? Math.max(o.loot, 20) : null; if (e == null || (o.hit && o.hit.m)) return (p * (o.hit && o.hit.m ? 1 : 0.5)) / (2 * t);
+    const u = inFast(), p = (ustat(u) || {}).p || 50, t = Math.max(1, travelMin(u, o.d)), e = o.kind === "inact" ? rateLoot(o, t) : o.loot != null ? Math.max(o.loot, 20) : null; if (e == null || (o.hit && o.hit.m)) return (p * (o.hit && o.hit.m ? ((o.rich || 0) > now() ? 1.4 : 1) : 0.5)) / (2 * t);
     const n = Math.max(cfg().orMin, Math.ceil(e / p), o.wallN || 0, defOf(o.k) ? safeN(o.k, u) : 0); return Math.min(e, n * p) / (n * 2 * t);
   }
   // 7.45: BEKÇİ. Hesap nerede yanılırsa yanılsın: çok asker az malla dönerse o köye hemen sınır konur, köy dolu dönünce sınır kalkar. Saatte bir genel kontrol Günlük'e yazılır
@@ -1943,9 +1943,17 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (n >= 10 && q < 0.25) { C.w++; L.bad = (L.bad || 0) + 1; L.capN = Math.max(2, Math.ceil((r.total * 1.3) / p) + 1); L.capT = now() + (L.bad >= 2 ? 12 : 3) * 60 * MIN; if (L.bad === 2) log("info", "🔍 (" + k + ") " + n + " asker yine az malla döndü (" + fmtN(r.total) + "/" + fmtN(cap) + "): buraya 12 saat en çok " + L.capN + " asker"); }
     else if (q >= 0.95) { L.bad = 0; delete L.capN; delete L.capT; }
     if (now() - C.at > 60 * MIN) {
-      if (C.k >= 20) { const f = Math.round((100 * C.got) / Math.max(1, C.cap)); log(f < 20 ? "warn" : "ok", "🔍 Yağma kontrolü: " + C.k + " rapor, " + fmtN(C.got) + " kaynak, asker %" + f + " dolu döndü" + (C.w ? ", " + C.w + " fazla askerli sefer yakalanıp azaltıldı" : ", boşa giden büyük sefer yok") + (f < 20 ? ". Bu az, Claude'a göster" : "")); if (f < 20) tell("Betty: yağmada terslik olabilir", "Askerler sadece %" + f + " dolu dönüyor. Günlük resmini Claude'a at", "betty-yagma"); }
-      OAS.chk = { at: now(), k: 0, got: 0, cap: 0, w: 0 };
+      if (C.k >= 20) { const f = Math.round((100 * C.got) / Math.max(1, C.cap)); log(f < 20 ? "warn" : "ok", "🔍 Yağma kontrolü: " + C.k + " rapor, " + fmtN(C.got) + " kaynak, asker %" + f + " dolu döndü" + (C.w ? ", " + C.w + " fazla askerli sefer yakalanıp azaltıldı" : ", boşa giden büyük sefer yok") + (OAS.chkF ? ", " + OAS.chkF + " zengin köyde asker artırıldı" : "") + (f < 20 ? ". Bu az, Claude'a göster" : "")); if (f < 20) tell("Betty: yağmada terslik olabilir", "Askerler sadece %" + f + " dolu dönüyor. Günlük resmini Claude'a at", "betty-yagma"); }
+      OAS.chk = { at: now(), k: 0, got: 0, cap: 0, w: 0 }; OAS.chkF = 0;
     }
+  }
+  // 7.45.7: İKİNCİ BEKÇİ. Köy üst üste dolu dönüyor ama giden asker artmıyorsa içeride mal kalıyor demektir: sayı yükseltilir, köy sırada öne alınır, Günlük'e yazılır
+  function fullCheck(k, L, did, full, n) {
+    const F = (L.fk = L.fk || {}), q = F[did]; if (!full || !n) { delete F[did]; if (!Object.keys(F).length) delete L.fk; if (!full) delete L.rich; return; }
+    if (!q) { F[did] = { c: 1, a: n, b: n }; return; }
+    q.c++; if (n >= q.b * 1.2) { q.c = 1; q.a = n; } q.b = Math.max(q.b, n); if (q.c < 3) return; // son 3 seferdir artmadı
+    const old = L.nNext[did] || 0, to = Math.min(cfg().orMaxSend, Math.max(old, q.b * 2)); L.nNext[did] = to; L.rich = now() + 12 * 60 * MIN; delete L.capN; delete L.capT;
+    if (now() - (q.s || 0) > 3 * 60 * MIN) { q.s = now(); OAS.chkF = (OAS.chkF || 0) + 1; log("info", "📈 (" + k + ") " + (L.name || "") + ": " + q.c + " sefer dolu döndü ama asker artmadı (" + q.a + " → " + n + "). İçeride mal kalıyor: sırada öne alındı, bir dahaki sefere " + to + " asker"); }
   }
   function learnRow(k, L, did, r, u0) {
     const c = cfg(), u = (L.su || {})[did] || u0 || 4, n = (L.sent || {})[did] || 0; for (const q of ["rep", "nNext"]) L[q] = L[q] || {};
@@ -1972,7 +1980,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     { // 7.45.6: asker azken istenenden az gidip yine DOLU dönen sefer sayıyı geri düşürmez: 56 istenip 7 gittiyse sıradaki yine 56 (eskiden 7 → 14 → 28 diye baştan başlıyordu)
       const pq = Math.max(1, (ustat(u) || {}).p || 50), cp = r.cap || n * pq, W = L.nNext[did] || 0, full = !!cp && r.total >= cp * 0.95, x = nextN(r, u, n, L.loot);
       if (L.cr && L.cr.loot > 0 && (!r.at || r.at > L.cr.t)) L.cr.left = Math.max(0, (L.cr.left != null ? L.cr.left : L.cr.loot) - r.total);
-      L.nNext[did] = Math.max(c.orMin, Math.min(c.orMaxSend, full && L.kind === "inact" && cp / pq < W * 0.9 ? Math.max(x, W) : x)); }
+      L.nNext[did] = Math.max(c.orMin, Math.min(c.orMaxSend, full && L.kind === "inact" && cp / pq < W * 0.9 ? Math.max(x, W) : x));
+      if (L.kind === "inact") fullCheck(k, L, did, full, Math.round(cp / pq)); }
     L.loot = r.total; delete L.fx; rateAdd(L, r, u, n); wasteCheck(k, L, r, u, n); return false;
   }
   // ================================================================== 7.18: BETTY'NİN DEFTERİ (ileride öğrenmek için kayıt)
