@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.45.3
+// @version      7.45.4
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.45.3";
+  const VER = "7.45.4";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -963,7 +963,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   async function heyBag() {
     try { const q = await fetch("/api/v1/hero/v2/screen/inventory", { credentials: "same-origin" }); if (!q.ok) return null; const J = await q.json(); if (!Array.isArray(J.itemsInventory)) return null; const b = [0, 0, 0, 0]; for (const o of J.itemsInventory) if (o.typeId >= 145 && o.typeId <= 148) b[o.typeId - 145] += +o.amount || 0; return b; } catch (e) { return null; }
   }
-  function bagKeep(v) { try { if (!cfg().prepOn || !cfg().settleOn || (v && prepOf(v)) || DB.run.prepOff === prepVils().length) return null; const l = cpLeft(); if (l == null ? !(((DB.run.cpb || {}).p || 0) >= 40) : l > 40 * 60 * MIN) return null; /* kalan süre daha bilinmiyorsa (telefon değişince) bara bakılır */ if (Object.values(DB.villages).some((q) => settlersHome(q) >= 3)) return null; const c = uCost(10); return c ? c.map((x) => x * 3) : null; } catch (e) { return null; } }
+  function bagKeep(v) { try { if (!cfg().prepOn || !cfg().settleOn || (v && prepOf(v)) || DB.run.prepOff === prepVils().length) return null; const l = cpLeft(); if (l == null ? !(((DB.run.cpb || {}).p || 0) >= 40) : l > 72 * 60 * MIN) return null; /* kalan süre daha bilinmiyorsa (telefon değişince) bara bakılır */ if (Object.values(DB.villages).some((q) => settlersHome(q) >= 3)) return null; const c = uCost(10); return c ? c.map((x) => x * 3) : null; } catch (e) { return null; } }
   async function heyFill(scope, gid, to) {
     if (!cfg().invOn || (DB.run.invEmptyUntil || 0) > now()) return false;
     const fu = $(".resource.transfer.fillUp, [class*='fillUp']", scope || document); if (!fu) return false;
@@ -1349,6 +1349,16 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       if (now() - j.t > 30000) { vset(j.did, (o) => { o.trainNext = now() + 10 * MIN; o.trainNote = "Eğitim doğrulanamadı"; }); setJob(null); log("warn", U.n + ": eğitim doğrulanamadı"); }
       return;
     }
+    if (j.step === "bag") {
+      const off = (why) => { vset(j.did, (o) => { o.bagSet = now() + 60 * MIN; o.trainNext = now() + 5 * MIN; }); setJob(null); log("info", "🎒 Yerleşimci için heybeden kaynak alınamadı (" + why + "), köyün kendi malı beklenecek"); goHome(); };
+      if (j.n > 5) { off("sayfa açılmadı"); return; }
+      if (DB.activeDid !== j.did && j.did !== "tek") { await sleep(rnd(800, 1600)); nav("/dorf1.php?newdid=" + j.did); return; }
+      if (!(await openInventory())) return;
+      if (DB.activeDid !== j.did && j.did !== "tek") { off("başka köy açık"); return; }
+      const e = await bagGive(j.bag || []); if (e) { off(e); return; }
+      log("ok", "🎒 " + (v.name || j.did) + ": yerleşimci için heybeden " + j.bag.map((m, i) => (m > 0 ? fmtN(m) + " " + RES_TR[i].toLowerCase() : "")).filter(Boolean).join(", ") + " alındı");
+      setJob({ type: "train", did: j.did, u: 10, step: "go", bagged: 1, t: now(), n: 0 }); nav("/build.php?gid=" + altG(villageState(v), U.b)); return;
+    }
     await sleep(rnd(1200, 2600));
     if (!jobStep("train", j.did, "/build.php?gid=" + altG(villageState(v), U.b))) return;
     await sleep(rnd(800, 1600));
@@ -1400,6 +1410,10 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     // Günlük görev: günde bir kez tek seferde 20 asker (ayrı ayrı 20 sayılmıyor)
     if (cfg().dq20 && !j.sc && DB.run.dq20Day !== new Date().toDateString() && can >= 20 && left >= 20 && k < 20) k = 20;
     const need = j.u === 10 || j.sc ? 1 : Math.min(cfg().batchMin, left);
+    if (k < 1 && j.u === 10 && !j.bagged && U.c && s && cfg().invOn && prepBusy(v) && !((v.bagSet || 0) > now())) { // 7.45.4: yerleşimcinin eksiği kahramanın heybesinden (eğitim sayfasında oyunun "doldur" tuşu yok, çanta sayfasından aktarılır)
+      const bag = await heyBag(), miss = U.c.map((c, i) => Math.ceil(Math.max(0, c - Math.floor(s.res[i] || 0))));
+      if (bag && U.c.every((c, i) => c <= cap[i]) && miss.some((m) => m > 0) && miss.every((m, i) => m <= bag[i])) { setJob({ type: "train", did: j.did, u: 10, step: "bag", bag: miss, t: now(), n: 0 }); return; }
+    }
     if (k < Math.max(1, need)) {
       const w = U.c ? Math.min(30 * MIN, Math.max(cfg().trainMin * MIN, etaMs(U.c.map((c) => c * need), Object.assign({}, v, { stock: s, stockAt: now() })))) : 15 * MIN;
       vset(j.did, (o) => { o.trainNext = now() + w; o.trainNote = need + " " + U.n + " için kaynak bekleniyor (~" + dur(w) + ")"; });
@@ -3690,6 +3704,19 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (label) log("ok", label(n));
     actMark(); ok.click(); await sleep(rnd(1500, 2500));
     return n;
+  }
+  // Heybedeki kaynağı açık köye aktar: pencerede sırayla odun, kil, demir, tahıl kutuları var, en sağdaki tuş "aktar". Yazıya bakılmaz. Olduysa "" döner
+  async function bagGive(want) {
+    const f = want.findIndex((m) => m > 0), slot = f >= 0 && itemSlot(145 + f); if (!slot) return "heybede kaynak kutusu bulunamadı";
+    const Q = 'input[type="text"], input[type="number"], input:not([type])', all = () => $$(Q).filter((x) => !panel.contains(x)), old = new Set(all());
+    const box = () => { const N = all().filter((x) => !old.has(x)); if (N.length !== 4) return null; let e = N[0]; while (e && !(N.every((x) => e.contains(x)) && $$("button", e).filter((q) => q.offsetWidth > 60).length >= 2)) e = e.parentElement; return e && e !== document.body && e !== document.documentElement ? e : null; }; // tıklayınca açılan 4 kutulu pencere, adına bakılmaz
+    slot.click(); let D = null; for (let i = 0; i < 14 && !D; i++) { await sleep(400); D = box(); } if (!D) return "aktarma penceresi açılmadı";
+    await sleep(rnd(600, 1200)); const I = $$(Q, D);
+    for (let i = 0; i < 4; i++) if (want[i] > 0) { setVal(I[i], want[i]); await sleep(rnd(250, 500)); }
+    await sleep(rnd(600, 1000)); if (I.some((x, i) => (num(x.value) || 0) !== (want[i] || 0))) return "miktar yazılamadı";
+    const B = $$("button", D).filter((b) => b.offsetWidth > 60 && !/gold|purple|videoFeature/.test(b.className) && !costsGold(b)), ok = B[B.length - 1];
+    if (B.length < 2 || !ok || ok.disabled || /disabled/.test(ok.className)) return "aktar tuşu açılmadı";
+    actMark(); ok.click(); await sleep(rnd(1800, 2800)); return "";
   }
   function ointDue() {
     if (job() && job().type === "oint") return 0;
