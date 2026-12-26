@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.45.5
+// @version      7.45.6
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.45.5";
+  const VER = "7.45.6";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1690,6 +1690,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const firstN = (o) => (o.kind === "inact" ? Math.max(cfg().orMin, popN(o.pop)) : cfg().orEmpty);
   const sendN = (o, did) => { let l = (o.nNext || {})[did];
     if (o.kind === "inact" && l && !o.fx && o.hit && !o.hit.m && DB.villages[did] && DB.villages[did].x != null) { const u = (o.su || {})[did] || 4, e = rateLoot(o, travelMin(u, dist(o, DB.villages[did]), did)); l = Math.max(1, Math.min(l * 3, Math.ceil((e * 1.1) / ((ustat(u) || {}).p || 50) - 0.25))); } // 7.43: birikene göre
+    if (l && o.kind === "inact" && o.hit && o.hit.m && o.cr && o.cr.loot > 0 && o.cr.left != null && now() - o.cr.t < 24 * 60 * MIN) l = Math.max(l, Math.min(l * 3, Math.ceil(o.cr.left * 0.6 / ((ustat((o.su || {})[did] || 4) || {}).p || 50)))); // gözcü içeride çok mal gördüyse daha hızlı büyür
     if (l && o.capN && (o.capT || 0) > now()) l = Math.min(l, o.capN); // 7.45: bekçi sınırı
     return Math.max(o.wallN || 0, o.kind === "inact" ? firstN(o) : cfg().orMin, (o.fx && l ? Math.min(l, 10) : l) || firstN(o)); };
   // 7.22: boş köyün de savunması var (sur + köşk/saray). Raporda "savaş gücü" olarak yazar. Oyunun formülü: yağmada kayıp = n·x/(1+x), x = (savunma/saldırı)^1,5.
@@ -1968,7 +1969,11 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       log("info", "🧱 (" + k + ") " + (r.def === 0 ? "köyde asker yok ama " : "") + n + " askerden ölen oldu (sur ya da çit olabilir): bir dahaki sefere " + L.wallN + " asker"); L.loot = r.total; return false;
     }
     if (L.wallN && n >= L.wallN && L.lossN) { L.lossN = 0; log("ok", "🧱 (" + k + ") " + n + " askerle kayıp yok: buraya artık en az " + L.wallN + " asker gidecek"); }
-    L.nNext[did] = Math.max(c.orMin, Math.min(c.orMaxSend, nextN(r, u, n, L.loot))); L.loot = r.total; delete L.fx; rateAdd(L, r, u, n); wasteCheck(k, L, r, u, n); return false;
+    { // 7.45.6: asker azken istenenden az gidip yine DOLU dönen sefer sayıyı geri düşürmez: 56 istenip 7 gittiyse sıradaki yine 56 (eskiden 7 → 14 → 28 diye baştan başlıyordu)
+      const pq = Math.max(1, (ustat(u) || {}).p || 50), cp = r.cap || n * pq, W = L.nNext[did] || 0, full = !!cp && r.total >= cp * 0.95, x = nextN(r, u, n, L.loot);
+      if (L.cr && L.cr.loot > 0 && (!r.at || r.at > L.cr.t)) L.cr.left = Math.max(0, (L.cr.left != null ? L.cr.left : L.cr.loot) - r.total);
+      L.nNext[did] = Math.max(c.orMin, Math.min(c.orMaxSend, full && L.kind === "inact" && cp / pq < W * 0.9 ? Math.max(x, W) : x)); }
+    L.loot = r.total; delete L.fx; rateAdd(L, r, u, n); wasteCheck(k, L, r, u, n); return false;
   }
   // ================================================================== 7.18: BETTY'NİN DEFTERİ (ileride öğrenmek için kayıt)
   const BKEY = "betty7book:" + HOST;
