@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.40.0
+// @version      7.41.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.40.0";
+  const VER = "7.41.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -3633,13 +3633,15 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (rest.length) { const P = evPlan(E.did, rest); setEV(P); log("err", "🛡️ Sıradaki dalga " + clock(P.first) + ", yeniden kaçış hazırlanıyor"); return; }
     setEV(Object.assign({}, E, { done: true, until: now() + 5000 }));
   }
+  // 7.41: Toplanma Noktası'nın ana sayfası sadece ilk 10 satırı gösteriyor (80 yağma dönerken saldırı görünmüyordu). Süzgeçle: sadece saldırılar / sadece bizim takviyeler
+  const RP_IN = "/build.php?gid=16&tt=1&filter=1&subfilters=1", RP_OUT = "/build.php?gid=16&tt=1&filter=2&subfilters=5";
   async function evadeScanRun() {
     const did = evadePick();
     if (!did) return;
     const nm = (DB.villages[did] || {}).name || did;
     if (DB.activeDid !== did && did !== "tek") { evNav("/dorf1.php?newdid=" + did, did); return; }
     const u = new URL(location.href);
-    if (pageKind() !== "build" || u.searchParams.get("tt") !== "1" || now() - PAGE_AT > 60000) { evNav("/build.php?gid=16&tt=1", did); return; }
+    if (pageKind() !== "build" || u.searchParams.get("tt") !== "1" || u.searchParams.get("filter") !== "1" || now() - PAGE_AT > 60000) { evNav(RP_IN, did); return; }
     await sleep(800);
     const cur = EV(), act = cur && !cur.done && now() < cur.until;
     let waves = readIncoming().filter((t) => t > now() + 1000);
@@ -3670,7 +3672,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     evVerT = null; let E = EV(); if (!E || E.done) return;
     try {
       if (E.sentAt && !E.vOk && !E.vFail) {
-        const out = evOurRow(evOutRows(await fetchDoc("/build.php?gid=16&tt=1" + (E.did !== "tek" ? "&newdid=" + E.did : ""))), DB.villages[E.to] || {});
+        const out = evOurRow(evOutRows(await fetchDoc(RP_OUT + (E.did !== "tek" ? "&newdid=" + E.did : ""))), DB.villages[E.to] || {});
         E = EV(); if (!E || E.done || !E.sentAt) return;
         if (out.length) { mutate((d) => { d.run.evade.vOk = true; }); log("ok", "🛡️ ✓ Doğrulandı: askerler yolda"); }
         else if (now() < E.first - 6000 && (E.retry || 0) < 2) { mutate((d) => { Object.assign(d.run.evade, { step: "wait", sentPrev: E.sentAt, sentAt: null, retry: (E.retry || 0) + 1 }); }); log("warn", "🛡️ Askerler yola çıkmamış görünüyor, tekrar bakılıyor (" + ((E.retry || 0) + 1) + "/2)"); return evadeArm(); }
@@ -3678,8 +3680,53 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       }
     } catch (e) { log("warn", "🛡️ Doğrulama yapılamadı: " + e.message); }
   }
+  // 7.41: kaçıştan sonra eve giren birlikler (dönen yağma, dönen ordu) saldırıya yakalanmasın: girer girmez arkadan yeniden çıkarılır
+  let lateT = null, lateBusy = false;
+  const lateOn = (E) => !!(E && !E.done && E.step === "sent" && cfg().evOn && E.to && now() < E.last + 1500);
+  const lateNext = (E) => (E.late || []).filter((t) => t > now() - 300 && t < E.last + 1000).sort((a, b) => a - b)[0];
+  const lateSoon = () => { const E = EV(); if (!lateOn(E)) return false; const t = lateNext(E); return lateBusy || (t != null && t - now() < 5000); };
+  function lateArm() {
+    const E = EV(); if (lateT || lateBusy || !lateOn(E)) return;
+    const t = E.late ? lateNext(E) : Math.max(now(), (E.sentAt || 0) + 1500); if (t == null) return;
+    lateT = setTimeout(() => { lateT = null; lateRun(E.late ? t : 0).catch((e) => log("warn", "🛡️ Eve dönenlere bakılamadı: " + e.message)).finally(() => { lateBusy = false; lateArm(); }); }, Math.max(50, (E.late ? t - 250 : t) - now()));
+  }
+  async function lateSend(E) {
+    const T = DB.villages[E.to] || {}, doc = await fetchDoc("/build.php?gid=16&tt=2" + (E.did !== "tek" ? "&newdid=" + E.did : ""));
+    const form = $("#troopSendForm", doc) || ($('input[name="troop[t1]"]', doc) || { closest: () => null }).closest("form"); if (!form) return 0;
+    const w = { tr: {}, hero: false, ev: 5 }; let n = 0;
+    for (let u = 1; u <= (cfg().evHero ? 11 : 10); u++) { const h = homeOf($('input[name="troop[t' + u + ']"]', form)); if (!(h > 0)) continue; n += h; if (u === 11) w.hero = true; else w.tr[u] = h; }
+    if (!n) return 0;
+    const q = await atkPrepare({ x: T.x, y: T.y, waves: [w] }, form); if (q.error) throw new Error(q.error);
+    if (now() > E.last + 1500) return 0;
+    const x = await postDoc(q.waves[0].action, q.waves[0].body); return x.ok ? n : 0;
+  }
+  async function lateRun(t) {
+    let E = EV(); if (!lateOn(E) || !haveLock() || (DB.villages[E.to] || {}).x == null) return; lateBusy = true;
+    const mark = (n) => { mutate((d) => { const e = d.run.evade; if (!e.sentAt) { e.sentAt = now(); e.vOk = true; } e.lateN = (e.lateN || 0) + n; }); };
+    if (!t) {
+      const n = await lateSend(E); if (n) { mark(n); log("ok", "🛡️ Kaçıştan sonra köyde görünen " + n + " asker de çıkarıldı"); }
+      const L = [];
+      for (let g = 1; g <= 5; g++) { // gelenler en erken varandan başlayıp 10'ar sayfalanıyor
+        const t0 = now(), doc = await fetchDoc("/build.php?gid=16&tt=1&filter=1&subfilters=1,2,3&page=" + g + (E.did !== "tek" ? "&newdid=" + E.did : "")), at = (t0 + now()) / 2, B = $$(".troop_details, table.incomingTroops", doc); let far = false;
+        for (const b of B) {
+        const hd = clean(((b.rows && b.rows[0]) || b).textContent || ""); if (!/\binReturn/.test(b.className) && !/return from|rückkehr|dönüş|geri dön/i.test(hd)) continue;
+        const m = $(".timer[value], [class*='timer'][value]", b), tx = clean(b.textContent || "").match(/(\d+):(\d{2}):(\d{2})/), sec = m ? parseInt(m.getAttribute("value"), 10) : tx ? +tx[1] * 3600 + +tx[2] * 60 + +tx[3] : NaN; if (sec >= 0) { L.push(at + sec * 1000); if (at + sec * 1000 > E.last + 2000) far = true; }
+      }
+        if (far || B.length < 10) break;
+      }
+      const late = [...new Set(L.map((x) => Math.round(x / 1000) * 1000))].filter((x) => x < E.last + 1000);
+      mutate((d) => { d.run.evade.late = late; });
+      if (late.length) log("warn", "🛡️ Saldırı anında eve dönen birlik var (" + late.slice(0, 4).map(clock).join(", ") + "), girer girmez yeniden çıkarılacak");
+      return;
+    }
+    for (let i = 0; i < 14 && now() < Math.min(E.last + 1500, t + 2500); i++) {
+      const n = await lateSend(E); if (n) { mark(n); log("ok", "🛡️ Eve yeni dönen " + n + " asker hemen geri çıkarıldı (" + clock(now()) + ")"); if (now() > t + 700) break; E = EV(); }
+      await sleep(60);
+    }
+    mutate((d) => { d.run.evade.late = (d.run.evade.late || []).filter((x) => x > t); });
+  }
   function evadeArm() {
-    let E = EV(); if (!E || E.done) return;
+    let E = EV(); if (!E || E.done) return; lateArm();
     if (!evVerT && E.sentAt && !E.vOk && !E.vFail) evVerT = setTimeout(evadeVerify, 2000);
     if (now() > E.until) { evFinish(); E = EV(); if (!E || E.done) return; }
     clearTimeout(evTimer);
@@ -3697,6 +3744,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     const E0 = EV(); if (!E0 || E0.done) return;
     if (evWork) return again(500);
     if (leavingAt && now() - leavingAt < 8000) return again(700); // sayfa yükleniyor
+    if (lateSoon()) return again(400); // eve dönen birlik çıkarılırken sayfa değişmesin
     if (busy && E0.first - now() > 25000) return again(700); // yarım tıklama bitsin
     if (!cfg().running || !haveLock()) return again(5000);
     evWork = true;
@@ -3796,15 +3844,15 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (E.sentAt && !E.troopsBack) {
       if (now() - E.sentAt < 88000) {
         const u = new URL(location.href);
-        if (!here || pageKind() !== "build" || u.searchParams.get("tt") !== "1" || PAGE_AT < E.sentAt) { evNav("/build.php?gid=16&tt=1", E.did); return; }
+        if (!here || pageKind() !== "build" || u.searchParams.get("tt") !== "1" || u.searchParams.get("filter") !== "2" || PAGE_AT < E.sentAt) { evNav(RP_OUT, E.did); return; }
         await sleep(400);
-        const rows = evOutRows(document).filter((r) => $(".abort", r)), ours = evOurRow(rows, T), row = ours[0] || (rows.length === 1 ? rows[0] : null);
+        const rows = evOutRows(document).filter((r) => $(".abort", r)), ours = evOurRow(rows, T), row = ours[0] || (rows.length === 1 ? rows[0] : null), more = ours.length > 1 && (E.backN || 0) < 6;
         const ab = row && ($(".abort a", row) || $(".abort button", row) || $(".abort img", row) || $(".abort", row));
-        if (!ab && (E.backTry || 0) < 2) { mutate((d) => { d.run.evade.backTry = (E.backTry || 0) + 1; }); await sleep(800); evNav("/build.php?gid=16&tt=1", E.did); return; }
-        mutate((d) => { d.run.evade.troopsBack = true; });
+        if (!ab && (E.backTry || 0) < 2) { mutate((d) => { d.run.evade.backTry = (E.backTry || 0) + 1; }); await sleep(800); evNav(RP_OUT, E.did); return; }
+        mutate((d) => { if (more) d.run.evade.backN = (E.backN || 0) + 1; else d.run.evade.troopsBack = true; });
         if (ab) { log("ok", "🛡️ Askerler geri çağrıldı, saldırı boşa düştü"); actMark(); ab.click(); await sleep(400); const c = $(".dialogWrapper button.green, #dialogContent button.green"); if (c && !costsGold(c)) c.click(); }
         else log("warn", "🛡️ İptal düğmesi bulunamadı, askerler " + (T.name || "öbür köy") + " köyüne takviye olarak varacak");
-        await sleep(1200);
+        await sleep(1200); if (more) { evNav(RP_OUT, E.did); return; }
       } else { mutate((d) => { d.run.evade.troopsBack = true; }); log("warn", "🛡️ 90 sn geçti, askerler takviye olarak varacak"); }
     }
     // eğitimi iptal et, kaynak geri (oyun izin vermiyorsa bir kere dener, bir daha uğraşmaz)
@@ -4556,10 +4604,30 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
 
   let ATKP = null, atkWorking = false;
   // Giden hareketlerin varış saatleri (günün saniyesi). Hedefin bağlantısı varsa sadece o hedef
+  // Oyunun "giden askerler" sayfasında bu hedefe giden satırlar: varış saati (günün saniyesi). hit: asker sayısı da aynı olan
+  const tileId = (x, y) => (200 - y) * 401 + x + 201;
   function outArr(doc, p) {
-    const T = $$("table", doc).filter((t) => /\bout(Attack|Raid|Spy|Hero)?/i.test(t.className || "") && !(t.parentElement && t.parentElement.closest("table")));
-    const mine = T.filter((t) => $$("a[href]", t).some((a) => { const h = a.getAttribute("href") || ""; return new RegExp("[?&]x=" + p.x + "(&|$)").test(h.replace(/&amp;/g, "&")) && new RegExp("[?&]y=" + p.y + "(&|$)").test(h.replace(/&amp;/g, "&")); }));
-    return (mine.length ? mine : T).map((t) => { const e = $(".at", t), m = clean((e || t).textContent || "").match(e ? /(\d{1,2}):(\d{2}):(\d{2})/ : /(?:at|um|saat)\s*(\d{1,2}):(\d{2}):(\d{2})/i); return m ? (+m[1] * 60 + +m[2]) * 60 + +m[3] : null; }).filter((x) => x != null);
+    const id = String(tileId(p.x, p.y)), w = p.waves && p.waves[0], want = w ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((u) => +(w.tr || {})[u] || 0).join() : "", out = [];
+    for (const t of $$("table.troop_details, table.outRaid, table.outAttack, .troop_details", doc)) {
+      const hd = (t.rows && t.rows[0]) || t; if (/\bin(Attack|Raid|Return)/.test(t.className || "") || /return from|rückkehr|dönüş/i.test(clean(hd.textContent || ""))) continue;
+      const aim = $$("a[href]", hd).some((a) => { const h = (a.getAttribute("href") || "").replace(/&amp;/g, "&"); return (h.match(/[?&]d=(\d+)/) || [])[1] === id || (new RegExp("[?&]x=" + p.x + "(&|$)").test(h) && new RegExp("[?&]y=" + p.y + "(&|$)").test(h)); }); if (!aim) continue;
+      const m = clean(($(".at", t) || t).textContent || "").match($(".at", t) ? /(\d{1,2}):(\d{2}):(\d{2})/ : /(?:at|um|saat)\s*(\d{1,2}):(\d{2}):(\d{2})/i); if (!m) continue;
+      const nums = Array.from(t.rows || []).map((r) => Array.from(r.cells).slice(1).map((c) => num(c.textContent))).find((r) => r.length >= 10 && r.every((n) => n != null && !isNaN(n)));
+      out.push({ s: (+m[1] * 60 + +m[2]) * 60 + +m[3], same: !!(nums && want && nums.slice(0, 10).join() === want) });
+    }
+    return out;
+  }
+  // Giden askerler en erken varandan başlayıp 10'ar 10'ar sayfalanıyor: hedefin saatine gelene kadar en çok 12 sayfa
+  async function outFind(p, wantS) {
+    let A = [];
+    for (let g = 1; g <= 12; g++) {
+      const doc = await fetchDoc("/build.php?gid=16&tt=1&filter=2&subfilters=4,5&page=" + g + (p.did !== "tek" ? "&newdid=" + p.did : ""));
+      A = A.concat(outArr(doc, p)); if (A.some((a) => a.same)) break;
+      const all = $$(".troop_details", doc).map((t) => clean(($(".at", t) || t).textContent || "").match(/(\d{1,2}):(\d{2}):(\d{2})(?![^]*\d{1,2}:\d{2}:\d{2})/)).filter(Boolean).map((m) => (+m[1] * 60 + +m[2]) * 60 + +m[3]); if (all.length < 10) break;
+      const d = ((all[all.length - 1] - wantS + 129600) % 86400) - 43200; if (d > 60) break;
+      await sleep(250);
+    }
+    return A;
   }
   async function atkFire(id) {
     if (!ATKP || ATKP.id !== id || ATKP.fired) return;
@@ -4578,10 +4646,9 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     let hit = "", miss = null;
     if (ok && p.mode === "land") {
       try {
-        let A = []; for (const r of res) if (r.status === "fulfilled") A = A.concat(outArr(r.value.doc, p));
-        if (!A.length) A = outArr(new DOMParser().parseFromString(await (await fetch("/build.php?gid=16&tt=1", { credentials: "same-origin", cache: "no-store" })).text(), "text/html"), p);
-        const g = new Date(p.tg), want = (g.getHours() * 60 + g.getMinutes()) * 60 + g.getSeconds(), D = A.map((a) => ((a - want + 129600) % 86400) - 43200).filter((d) => Math.abs(d) < 90).sort((a, b) => Math.abs(a) - Math.abs(b));
-        if (D.length) { miss = D[0]; hit = miss === 0 ? " · 🎯 oyun da aynı saniyeyi yazıyor" : " · ⚠️ oyuna göre " + Math.abs(miss) + " sn " + (miss > 0 ? "geç" : "erken") + " varacak"; }
+        const g = new Date(p.tg), want = (g.getHours() * 60 + g.getMinutes()) * 60 + g.getSeconds(), A = await outFind(p, want), S = A.filter((a) => a.same);
+        const D = (S.length ? S : A).map((a) => ((a.s - want + 129600) % 86400) - 43200).filter((d) => Math.abs(d) < 90).sort((a, b) => Math.abs(a) - Math.abs(b));
+        if (D.length) { miss = D[0]; hit = miss === 0 ? " · 🎯 oyun da aynı saniyeyi yazıyor" : " · ⚠️ oyuna göre " + Math.abs(miss) + " sn " + (miss > 0 ? "geç" : "erken") + " varacak"; } else hit = " · oyundaki varış saati okunamadı";
       } catch (e) { /* karşılaştırma yapılamadı */ }
       atkSet(id, (x) => { x.miss = miss; });
     }
