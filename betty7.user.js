@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.49.0
+// @version      7.49.1
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.49.0";
+  const VER = "7.49.1";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -832,8 +832,11 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const isHubV = (v) => { const h = DB.villages[cfg().hubDid]; return !!h && (h === v || (v.x != null && v.x === h.x && v.y === h.y)); };
   // Planın sıradaki işi (look: kaç adım ileri bakılsın)
   // 7.48.7 (kullanıcı 26.12, ACİL): 20'de %50 tahıl vahası (11|65) için başkentte Kahraman Kışlası 10. Bitene kadar o köyde başka inşaat, asker, silah ve kutlama kaynak yemez. 10. seviye sıraya girince kendiliğinden biter
-  const hmRush = (v) => { try { return !!v && (!!v.capital || isHubV(v)) && /^ts20\./.test(HOST) && rawLv(v, 37) >= 1 && lvOf(villageState(v), 37) < HMGOAL; } catch (e) { return false; } };
+  const hmRush = (v) => { try { return !!v && (!!v.capital || isHubV(v)) && /^ts20\./.test(HOST) && rawLv(v, 37) >= 1 && lvOf(villageState(v), 37) < Math.max(10, v.hmSave || 0); } catch (e) { return false; } };
   // 7.48.9 (kullanıcı 26.12): hedef 15: 10'da %50, 15'te %25 tahıl vahası (toplam %75). Bedel depoya sığmıyorsa önce Hammadde Deposu. Bu sürede başkentte yarım saatte bir en çok 3 atlı basılır
+  // 7.49.1 (kullanıcı 26.12): acil kural sadece 10'a kadar. 10-15 arası önce asker: Ahır sırası 5 saati geçince bir sonraki seviye için biriktirilir (hmSave = o seviye), sıra 2 saatin altına inerse yine askere dönülür
+  const hmZone = (v) => { try { return !!v && (!!v.capital || isHubV(v)) && /^ts20\./.test(HOST) && lvOf(villageState(v), 37) >= 10 && lvOf(villageState(v), 37) < HMGOAL; } catch (e) { return false; } };
+  const hmTick = (did) => { const v = DB.villages[did]; if (!v) return; const z = hmZone(v), q = qLeft(v, 4), L = z ? lvOf(villageState(v), 37) : 0; let n = v.hmSave || 0; if (!z || n <= L || q < 120 * MIN) n = 0; if (z && !n && q >= 300 * MIN) n = L + 1; if (n !== (v.hmSave || 0)) { vset(did, (o) => { o.hmSave = n; }); if (n) log("info", "🏛️ " + (v.name || did) + ": Ahır sırası " + dur(q) + ", şimdi Kahraman Kışlası " + n + " için biriktiriliyor"); } };
   const HMGOAL = 15, hmDrip = (v) => now() >= (v.hmDripAt || 0);
   // 7.49.0: 10'a kadar öbür köyler depoda sadece %3 bırakır, gerisi başkente ("köyde kalsın" ayarı yüzünden mal yeni köye gidiyordu)
   const hmFirst = () => { const T = DB.villages[cfg().hubDid]; return T && hmRush(T) && lvOf(villageState(T), 37) < 10 ? T : null; };
@@ -1082,7 +1085,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       else if (!v.slots || now() - (v.slotsAt || 0) > 20 * MIN) { if (kind !== "village") { await sleep(rnd(1200, 2500)); goHome("village"); return; } }
       if (kind !== "fields" && kind !== "village") { await sleep(rnd(1200, 2500)); goHome("fields"); return; }
       if (now() - PAGE_AT > 3 * MIN) { await sleep(rnd(1000, 2500)); goHome(kind); return; } // sayfa eski: yenile
-      const V = DB.villages[did];
+      hmTick(did); const V = DB.villages[did];
       const q = (V.queue || []).filter((x) => !x.ends || x.ends > now());
       if (q.length >= 2 && !DB.run.qmax2) mutate((d) => { d.run.qmax2 = true; });
       const qmax = cfg().queueMax === 1 ? 1 : (cfg().queueMax === 2 || DB.run.qmax2 || V.qmax2) ? 2 : 1;
@@ -1288,9 +1291,9 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const prepSoon = (v) => { try { const n = prepVils(); if (!cfg().prepOn || !cfg().running || DB.run.prep || !n.length || DB.run.prepOff === n.length || DB.villages[n[n.length - 1]] !== v || planOf(v) === "kapali") return false; const l = cpLeft(); return l != null && l <= prepLead(); } catch (e) { return false; } };
   const trainable = (v, g) => !(g.u === 4 && haeduanOn(v)) && (!reqMissing(v, g.u).length || (g.u < 9 && ((v.resOk || {})[g.u] || mayKnow(v, g.u)))) && !bldMissing(v, g.u) && !(v.needRes && v.needRes[g.u]) && !((v.resWait || {})[g.u] > now());
   // 7.31: kuyruğu daha kısa olan binadan basılır, böylece ne Kışla ne Ahır boş kalır
-  const QMAX = 180 * MIN;
+  const QMAX = 180 * MIN, qMaxOf = (v) => (hmZone(v) ? 330 * MIN : QMAX);
   // 7.44.3: köyün bütün asker sıraları 3 saatten uzun mu (o zaman asker için altın harcanmaz)
-  const queuesFull = (v) => { const A = activeGoals(v).filter((g) => UNITS[g.u] && g.u < 9 && trainable(v, g)); return A.length > 0 && A.every((g) => qLeft(v, g.u) > QMAX); };
+  const queuesFull = (v) => { const A = activeGoals(v).filter((g) => UNITS[g.u] && g.u < 9 && trainable(v, g)); return A.length > 0 && A.every((g) => qLeft(v, g.u) > qMaxOf(v)); };
   const qLeft = (v, u) => Math.max(0, ((v.qEnd || {})[UNITS[u].b] || 0) - now());
   // 7.48.5 (kullanıcı 26.12): ÖNCE ATLI. Köyde 1500 atlı (Toytat + Heduan) olana kadar kaynak Ahır'a gider; Ahır sırası Kışla'dan 90 dk uzun olunca kılıçlıya da basılır
   const CAVGOAL = 1500, isCav = (u) => u === 4 || u === 6;
@@ -1396,10 +1399,10 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     let rsv = [0, 0, 0, 0];
     // 7.44.1: sıra uzunsa yeni verilen asker en sona girer, kaynak saatlerce boşa bağlanır. 3 saatten uzun sıraya eklenmez; 90 dakikadan uzunsa önce ordu binası
     if (j.u !== 10 && !j.sc) {
-      const V3 = DB.villages[j.did], ql = qLeft(V3, j.u), nb = ql > 90 * MIN && cfg().buildOn && planOf(V3) !== "kapali" ? armyNeeds(V3, villageState(V3), !!V3.capital)[0] : null, save = nb && !affordable(costOf(nb.gid, nb.to).map((x) => x * 2.5), V3.stock);
+      const V3 = DB.villages[j.did], ql = qLeft(V3, j.u), nb = ql > 90 * MIN && cfg().buildOn && planOf(V3) !== "kapali" ? armyNeeds(V3, villageState(V3), !!V3.capital)[0] : null, save = nb && (!hmZone(V3) || (nb.gid === 20 && nb.to <= 15)) && !affordable(costOf(nb.gid, nb.to).map((x) => x * 2.5), V3.stock);
       const S4 = readStock(document, true), over = !!S4 && [0, 1, 2].some((i) => S4.res[i] >= S4.wh * 0.85); // depo taşacaksa sıraya yine de basılır, ama bina parası ayrılır
-      if (over && (ql > QMAX || save) && nb) rsv = costOf(nb.gid, nb.to);
-      if (!over && (ql > QMAX || save)) { vset(j.did, (o) => { o.trainNext = now() + Math.max(2 * MIN, Math.min(15 * MIN, ql - 80 * MIN)); o.trainNote = bname(U.b) + " sırası " + dur(ql) + " dolu, kaynak " + (nb ? tName(nb) : "binalar") + " için birikiyor"; o.buildNext = Math.min(o.buildNext || 0, now() + MIN); }); setJob(null); goHome(); return; }
+      if (over && (ql > qMaxOf(V3) || save) && nb) rsv = costOf(nb.gid, nb.to);
+      if (!over && (ql > qMaxOf(V3) || save)) { vset(j.did, (o) => { o.trainNext = now() + Math.max(2 * MIN, Math.min(15 * MIN, ql - 80 * MIN)); o.trainNote = bname(U.b) + " sırası " + dur(ql) + " dolu, kaynak " + (nb ? tName(nb) : "binalar") + " için birikiyor"; o.buildNext = Math.min(o.buildNext || 0, now() + MIN); }); setJob(null); goHome(); return; }
     }
     let inp = $('input[name="t' + j.u + '"]');
     if (!inp && j.u === 10 && !j.tab) { // Köşk/Saray: eğitim ayrı sekmede
@@ -4627,7 +4630,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // --- Merkez köy: hedefi seçilmemiş köyler fazlasını merkeze yollar
   const youngV = (v) => !!v && v.plan === "oto" && stageOf(v) === "yenikoy" && Object.values(v.fields || {}).some((f) => f && f.lv < 8); // 7.36: tarlaları 8 olana kadar "büyüyen köy"
   // 7.44.1: başkentin Ahır sırası 3 saatten uzunsa besleme köyü malını oraya yığmaz, kendi boş Ahır'ında Toytat basar
-  const hubFull = () => { const h = DB.villages[cfg().hubDid]; return !!h && ((h.qEnd || {})[20] || 0) - now() > QMAX; };
+  const hubFull = () => { const h = DB.villages[cfg().hubDid]; return !!h && ((h.qEnd || {})[20] || 0) - now() > qMaxOf(h); };
   const selfArmy = (v) => v.feedArmy && hubFull() && !v.trainOff && goals(v).some((g) => g.u === 4 && goalOn(v, g)) && ((v.qEnd || {})[20] || 0) - now() < QMAX;
   function feedArmy() {
     if (tribe() !== 3 || !cfg().trainOn || !cfg().running || !hubFull()) return;
