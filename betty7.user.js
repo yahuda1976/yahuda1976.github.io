@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.47.1
+// @version      7.48.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.47.1";
+  const VER = "7.48.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1692,7 +1692,8 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const sendN = (o, did) => { let l = (o.nNext || {})[did];
     if (o.kind === "inact" && l && !o.fx && o.hit && !o.hit.m && DB.villages[did] && DB.villages[did].x != null) { const u = (o.su || {})[did] || 4, e = rateLoot(o, travelMin(u, dist(o, DB.villages[did]), did)); l = Math.max(1, Math.min(l * 3, Math.ceil((e * 1.1) / ((ustat(u) || {}).p || 50) - 0.25))); } // 7.43: birikene göre
     if (l && o.kind === "inact" && o.hit && o.hit.m && o.cr && o.cr.loot > 0 && o.cr.left != null && now() - o.cr.t < 24 * 60 * MIN) l = Math.max(l, Math.min(l * 3, Math.ceil(o.cr.left * 0.6 / ((ustat((o.su || {})[did] || 4) || {}).p || 50)))); // gözcü içeride çok mal gördüyse daha hızlı büyür
-    { const g = o.kind === "inact" ? crLeft(o) : 0; if (g) l = Math.max(l || 0, Math.min(100, Math.ceil(g * 0.9 / ((ustat((o.su || {})[did] || 4) || {}).p || 50)))); }
+    // 7.48 (kullanıcı 26.12): gözcünün gördüğü malın 4'te 3'ü kadar asker (başkaları da vuruyor, fazlası boş döner). Gözcüden sonraki ilk seferde eski sayıya bakılmaz
+    { const g = o.kind === "inact" ? crLeft(o) : 0; if (g) { const w = Math.min(100, Math.ceil(g * 0.75 / ((ustat((o.su || {})[did] || 4) || {}).p || 50))); l = o.cr.left == null ? w : Math.max(l || 0, w); } }
     if (l && o.capN && (o.capT || 0) > now()) l = Math.min(l, o.capN); // 7.45: bekçi sınırı
     return Math.max(o.wallN || 0, o.kind === "inact" ? firstN(o) : cfg().orMin, (o.fx && l ? Math.min(l, 10) : l) || firstN(o)); };
   // 7.22: boş köyün de savunması var (sur + köşk/saray). Raporda "savaş gücü" olarak yazar. Oyunun formülü: yağmada kayıp = n·x/(1+x), x = (savunma/saldırı)^1,5.
@@ -1933,7 +1934,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   }
   const rtOf = (o) => (o.rt != null ? o.rt : 200 * SPEED); // hızı daha bilinmeyen, boşaltılmış köy: ortalama küçük bir köy sayılır, az askerle ölçülür
   // Son sefer hakkında daha haber yok (yolda ya da raporu okunmadı): böyle köye üst üste ikinci dalga gitmez
-  const inWait = (o) => (!o.hit || o.hit.m || !(o.rn > 0)) && (o.ar || []).some((a) => a > now() - 12 * MIN && a > (o.hit ? o.hit.at + 90000 : 0));
+  const inWait = (o) => (!o.hit || o.hit.m || !(o.rn > 0) || (o.cr && o.cr.left == null && crLeft(o) > 0) /* 7.48: gözcüden sonraki ilk sefer dönmeden ikincisi çıkmaz */) && (o.ar || []).some((a) => a > now() - 12 * MIN && a > (o.hit ? o.hit.at + 90000 : 0));
   // Varınca orada ne kadar mal olur (yoldaki seferler de hesaba katılır). null: daha bilinmiyor
   function rateLoot(o, tmin) {
     if (!o.hit) return null; let b = o.hit.at; for (const d in o.last || {}) { const v = DB.villages[d]; if (v && v.x != null) b = Math.max(b, o.last[d] + travelMin((o.su || {})[d] || 4, dist(o, v), d) * MIN); }
@@ -1993,10 +1994,12 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     }
     if (L.wallN && n >= L.wallN && L.lossN) { L.lossN = 0; log("ok", "🧱 (" + k + ") " + n + " askerle kayıp yok: buraya artık en az " + L.wallN + " asker gidecek"); }
     { // 7.45.6: asker azken istenenden az gidip yine DOLU dönen sefer sayıyı geri düşürmez: 56 istenip 7 gittiyse sıradaki yine 56 (eskiden 7 → 14 → 28 diye baştan başlıyordu)
-      const pq = Math.max(1, (ustat(u) || {}).p || 50), cp = r.cap || n * pq, W = L.nNext[did] || 0, full = !!cp && r.total >= cp * 0.95, x = nextN(r, u, n, L.loot);
+      const pq = Math.max(1, (ustat(u) || {}).p || 50), cp = r.cap || n * pq, W0 = L.nNext[did] || 0, full = !!cp && r.total >= cp * 0.95;
+      // 7.48 (kullanıcı 26.12): malı gözcüyle görülmüş köyde (6 saat) dolu dönen AYNI sayıyla gider, mal düştüyse sayı da düşer. Gözcü görmemiş köyde 2 katı kuralı aynen sürer
+      const sc = L.kind === "inact" && !!L.cr && L.cr.loot > 0 && now() - L.cr.t < 6 * 60 * MIN && (!r.at || r.at > L.cr.t), same = Math.max(1, Math.round(cp / pq)), W = sc && L.cr.left == null ? 0 : W0, x = !sc ? nextN(r, u, n, L.loot) : full ? same : Math.min(same, nextN(r, u, n, 0));
       if (L.cr && L.cr.loot > 0 && (!r.at || r.at > L.cr.t)) L.cr.left = Math.max(0, (L.cr.left != null ? L.cr.left : L.cr.loot) - r.total);
       L.nNext[did] = Math.max(c.orMin, Math.min(c.orMaxSend, full && L.kind === "inact" && cp / pq < W * 0.9 ? Math.max(x, W) : x));
-      if (L.kind === "inact") fullCheck(k, L, did, full, Math.round(cp / pq)); }
+      if (L.kind === "inact" && !(sc && full)) fullCheck(k, L, did, full, Math.round(cp / pq)); }
     L.loot = r.total; delete L.fx; rateAdd(L, r, u, n); wasteCheck(k, L, r, u, n); return false;
   }
   // ================================================================== 7.18: BETTY'NİN DEFTERİ (ileride öğrenmek için kayıt)
