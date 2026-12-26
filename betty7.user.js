@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.48.7
+// @version      7.48.8
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.48.7";
+  const VER = "7.48.8";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1106,7 +1106,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
           await sleep(rnd(1500, 3500)); nav("/build.php?id=" + t0.slot + (t0.fresh ? "&gid=" + t0.gid : "")); return;
         }
         if (npcWanted(V, list[0].cost)) { setJob({ type: "npc", did, cost: list[0].cost, step: "go", t: now(), n: 0 }); lastSay = "NPC ile dengelenecek: " + tName(list[0]); return; }
-        const w = Math.min(12 * MIN, Math.max(2 * MIN, etaMs(list[0].cost, V) + rnd(3000, 9000))); // boşuna uğrama
+        const w = Math.min((hmRush(V) ? 2.5 : 12) * MIN, Math.max(2 * MIN, etaMs(list[0].cost, V) + rnd(3000, 9000))); // boşuna uğrama
         vset(did, (o) => { o.buildNext = now() + w; o.buildNote = "Kaynak bekleniyor: " + tName(list[0]) + " (~" + dur(w) + ")"; });
         setJob(null); return;
       }
@@ -4300,7 +4300,10 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const gcount = (k) => { gday(); mutate((d) => { d.run.gday[k] = (d.run.gday[k] || 0) + 1; }); };
 
   // --- İnşaatı altınla hemen bitir
+  // 7.48.8 (kullanıcı 26.12 onayladı): 20'de Kahraman Kışlası 9 ve 10 sıraya girince altınla hemen bitirilir (altın ayarı kapalı olsa da, toplam en çok 4 kez)
+  const hmFin = () => { const d = cfg().hubDid, v = DB.villages[d]; if (!v || !/^ts20\./.test(HOST) || (DB.run.hmFinN || 0) >= 4 || (v.instNext || 0) > now()) return null; const raw = rawLv(v, 37); return raw >= 1 && raw < 10 && lvOf(villageState(v), 37) >= 9 && (v.queue || []).some((x) => x.ends && x.ends > now() + MIN) ? d : null; };
   function instCandidate() {
+    { const h = hmFin(); if (h) return h; }
     if (!cfg().instOn || gday().inst >= cfg().instMaxPerDay) return null;
     for (const did of DB.order && DB.order.length ? DB.order : Object.keys(DB.villages)) {
       const v = DB.villages[did]; if (!v || (v.instNext || 0) > now()) continue;
@@ -4337,13 +4340,14 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     }
     if (!ok) { vset(j.did, (o) => { o.instNext = now() + 30 * MIN; }); setJob(null); log("warn", "Altınla bitir: onay düğmesi bulunamadı"); return; }
     await sleep(rnd(800, 1600));
+    if (hmFin() === j.did) mutate((d) => { d.run.hmFinN = (d.run.hmFinN || 0) + 1; });
     gcount("inst"); actMark();
     mutate((d) => { Object.assign(d.run.job, { step: "verify", t: now(), qn }); });
     ok.click();
     await sleep(rnd(3000, 5000));
     goHome();
   }
-  addTask({ id: "inst", name: "Altınla bitirme", navigates: true, enabled: () => cfg().instOn, due: instDue, run: instRun });
+  addTask({ id: "inst", name: "Altınla bitirme", navigates: true, enabled: () => cfg().instOn || !!hmFin() || !!(job() && job().type === "inst"), due: instDue, run: instRun });
 
   // --- NPC takası (inşaat beyni çağırır)
   // 7.20: takas penceresi Pazar olmadan da açılır: Kışla, Ahır ya da Atölye sayfasındaki "kaynak takası" düğmesi
