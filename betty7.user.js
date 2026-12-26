@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.50.4
+// @version      7.50.5
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.50.4";
+  const VER = "7.50.5";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -2014,6 +2014,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     saveOas(); if (ok) { const R = BOOK.roll; if (R) R.p = []; BK.dirty = 1; mutate((d) => { d.run.stopP = 0; d.run.glNext = 0; for (const id in d.villages) d.villages[id].raidNext = 0; }); }
     log(ok ? "ok" : "info", "📄 " + n + " eski kayıplı rapor okundu: " + ok + " boş köyün savunma gücü öğrenildi, " + tr + " köyde asker varmış" + (ok ? ". Bundan sonra oralara kimse ölmeyecek kadar kalabalık gidilecek, asker yetmezse hiç gidilmeyecek" : ""));
   }
+  if (!DB.run.mig7505) mutate((d) => { d.run.mig7505 = 1; d.run.hprodNext = 0; d.run.hprodTry = 0; if (d.run.hprodSel !== 0) d.run.hprodSel = -1; });
   if (!DB.run.mig7503) mutate((d) => { d.run.mig7503 = 1; if (/^ts20\./.test(HOST)) { d.run.hprodNext = 0; d.run.hprodTry = 0; d.run.hprodSel = -1; } });
   if (!DB.run.mig7492) mutate((d) => { d.run.mig7492 = 1; if (/^ts20\./.test(HOST) && (d.cfg.npcMaxPerDay || 0) < 20) d.cfg.npcMaxPerDay = 20; }); // kullanıcı 26.12: altın sorun değil, takas 10'da takılmasın
   if (!DB.run.mig7486) mutate((d) => { d.run.mig7486 = 1; if (/^ts20\./.test(HOST)) { d.cfg.npcOn = true; d.cfg.npcHub = true; } }); // kullanıcı 26.12 onayladı: 20'de başkentte NPC ile atlı
@@ -4882,7 +4883,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     // en çok eksik: tüm köylerde depo doluluğu en düşük kaynak
     const tot = [0, 0, 0, 0], cap = [0, 0, 0, 0];
     for (const d in DB.villages) { const s = DB.villages[d].stock; if (!s) continue; for (let i = 0; i < 4; i++) { tot[i] += s.res[i]; cap[i] += i < 3 ? s.wh : s.gr; } }
-    const fr = tot.map((t, i) => t / (cap[i] || 1)); const want = cfg().npcOn && /^ts20\./.test(HOST) ? 0 : fr.indexOf(Math.min.apply(null, fr)) + 1; /* 7.50.3 (kullanıcı 26.12): 20'de hep karışık: 4 kaynak toplamı tekten %20 fazla, denge zaten NPC ile */
+    const fr = tot.map((t, i) => t / (cap[i] || 1)); const want = cfg().npcOn ? 0 : fr.indexOf(Math.min.apply(null, fr)) + 1; /* 7.50.5 (kullanıcı 26.12): NPC açıksa iki oyunda da hep karışık: 4 kaynak toplamı tekten %20 fazla, denge zaten NPC ile */
     if (btns.length === 5) {
       if (DB.run.hprodSel !== want) {
         const b = btns[want];
