@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.55.0
+// @version      7.55.1
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.55.0";
+  const VER = "7.55.1";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -6205,8 +6205,19 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       }
     } catch (x) { for (const w of needEls) w.b7n.h.style.display = "none"; }
   }
-  // Sayfa yenilenince ekran genişliği birkaç yüz ms sonra oturuyor: ilk 8 sn sık sık yeniden ölçülür ki pencere küçücük kalmasın
-  { let n = 0; const t = setInterval(() => { if (++n > 65) clearInterval(t); if (!sdr) { stripPlace(); underTick(); } }, 120); }
+  // 7.55.1 (kullanıcı 26.12): sayfa yenilenince pencere önce küçücük çizilip sonra büyüyordu, çünkü telefon ekran genişliğini açılışta bir an yanlış bildiriyor.
+  // Son oturmuş ölçü hatırlanır; ekran o ölçüye gelene kadar (en çok 2,5 sn) hiçbir şey gösterilmez, sonra doğrudan bırakıldığı boyda çıkar
+  {
+    const K = "betty7vv:" + HOST, all = [strip, bub, panel].concat(under), wh = () => [VV ? VV.width : innerWidth, VV ? VV.height : innerHeight], near = (a, b) => !!a && !!b && Math.abs(a[0] - b[0]) < b[0] * 0.02 && Math.abs(a[1] - b[1]) < b[1] * 0.06, t0 = Date.now();
+    let old = null, prev = wh(), since = t0, shown = false; try { old = JSON.parse(localStorage.getItem(K) || "null"); } catch (e) { /* yok */ }
+    const show = () => { if (shown) return; shown = true; place(); underTick(); for (const e of all) e.style.visibility = ""; };
+    const step = () => {
+      const c = wh(), T = Date.now(); if (!near(c, prev)) { prev = c; since = T; }
+      if (!shown && (old ? near(c, old) || T - t0 > 2500 : T - since > 700)) show(); else if (shown && !sdr) { stripPlace(); underTick(); }
+      if (T - t0 < 8000) return; clearInterval(tm); if (!sdr) try { localStorage.setItem(K, JSON.stringify(wh())); } catch (e) { /* yer yok */ }
+    };
+    for (const e of all) e.style.visibility = "hidden"; const tm = setInterval(step, 60); setTimeout(step, 0);
+  }
   setInterval(() => { if (!document.hidden) { underTick(); needTick(); barsTick(); if (!sdr) stripPlace(); } }, 1000);
   setInterval(() => { if (!document.hidden) { renderStrip(); stripFresh(); } }, 15000);
   setTimeout(() => { try { const g = pageKind() === "build" ? +(buildPageInfo() || {}).gid : 0; if ((g === 19 || g === 20) && $("#build")) { queueList(DB.activeDid, g); renderStrip(); } } catch (e) { /* yok */ } stripFresh(); }, 2500);
