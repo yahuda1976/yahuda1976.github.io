@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.49.2
+// @version      7.50.0
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.49.2";
+  const VER = "7.50.0";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1717,6 +1717,64 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     if (!(to > now()) || to - from > 12 * 1440 * MIN || from - now() > 30 * 1440 * MIN || (t0 && t0.to === to && (T.length < 2 || t0.from === from))) return;
     mutate((d) => { d.run.truce = { from, to }; d.run.truceW = { from, to }; });
     log("warn", "🕊️ Ateşkes duyurusu okundu: " + dm(from) + " – " + dm(to) + ". O sırada yağma getirmez: Betty yağmayı kendisi durdurup kendisi başlatacak, inşaat ve asker sürecek");
+  }
+  // --- 7.50.0 (kullanıcı 26.12): OYUN DUYURULARI. Oyunun sol taraftaki "Bilgi Kutusu"na gelen her yeni yazı bir kere günlüğe yazılır, telefona bildirim gider, "📢 Oyun duyuruları" ekranında Türkçesi, Betty'nin ne yaptığı ve oyundaki yeri durur
+  const newsItems = () => {
+    let A = $$("#sidebarBoxInfobox li, [id*='nfobox'] li, [class*='nfobox'] li").filter((e) => !panel.contains(e));
+    if (!A.length) { // kutu adı değişirse başlığından bul
+      const H = $$("div, h2, h3, span").filter((e) => !panel.contains(e) && !e.children.length && /^(bilgi kutusu|info ?box|information|infobox)$/i.test(clean(e.textContent || "").trim()))[0];
+      for (let p = H, i = 0; p && i < 6 && !A.length; i++) { p = p.parentElement; if (p) A = [...p.querySelectorAll("li")]; }
+    }
+    return A.map((e) => { const c = e.cloneNode(true); for (const x of c.querySelectorAll("a, button, svg, script, style")) { if (/^(del|x|×|)$/i.test(clean(x.textContent || "").trim())) x.remove(); } return { e, x: clean(c.textContent || "").replace(/\s+/g, " ").trim() }; }).filter((o) => o.x.length > 8 && o.x.length < 900);
+  };
+  const srvOff = () => { const m = clean(($("#servertime, .stime, #stime, #serverTime") || document.body || {}).textContent || "").match(/UTC\s*([+-]\s*\d{1,2})?/); return m && m[1] ? +m[1].replace(/\s/g, "") : 0; };
+  const newsDates = (x, off) => [...x.matchAll(/(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4}|\d{2})\D{1,12}?(\d{1,2}):(\d{2})/g)].map((m) => Date.UTC(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2] - 1, +m[1], +m[4] - off, +m[5]));
+  // [tanıma, Türkçesi, Betty ne yapıyor]
+  const NEWST = [
+    [(x) => TRX.test(x) && TREND.test(x), "Ateşkes BİTTİ. Saldırılar yine savaşır. Yazıdaki ikinci tarih sadece açlık koruması: o saate kadar tahıl bitse de asker ölmez.", "Yağmaya devam ediyor."],
+    [(x) => TRX.test(x), "ATEŞKES var ya da geliyor. O sırada varan asker savaşmaz, kaynak getirmez.", "Ateşkese denk gelen yağmayı yollamaz, bitince kendisi başlatır."],
+    [(x) => /artefa[ck]t|artifact|artefakt|kutsal (emanet|eşya)|hazine odas/i.test(x), "ARTEFAKTLAR (özel güç veren eşyalar) hakkında duyuru.", "Kendi başına bir şey yapmaz. Bu yazıyı Claude'a at, planı beraber yapın."],
+    [(x) => /wonder of the world|world wonder|weltwunder|dünya harika|construction plan|yapı plan|inşaat plan|bauplan/i.test(x), "DÜNYA HARİKASI ya da yapı planları hakkında duyuru.", "Kendi başına bir şey yapmaz. Bu yazıyı Claude'a at."],
+    [(x) => /beginner|newbie|protection|koruma|anfängerschutz/i.test(x), "KORUMA hakkında duyuru: kimse sana saldıramaz ya da korumanın bitiş zamanı.", "Bir şey yapmaz."],
+    [(x) => /maintenance|restart|downtime|update|bakım|güncelleme|yeniden başlat|wartung/i.test(x), "BAKIM ya da güncelleme: oyun kısa süre kapanabilir.", "Oyun kapanırsa bekler, açılınca devam eder."],
+    [(x) => /account sitter|deputy|vekil|dual/i.test(x), "HESAP VEKİLİ hakkında duyuru.", "Bir şey yapmaz, kendin bak."],
+    [(x) => /plus|gold club|production bonus|\+25|altın kulüb|üretim bonus/i.test(x) && /expire|end|run out|bit|sona|auslauf|abl/i.test(x), "PLUS, Gold Club ya da üretim bonusunun süresi bitiyor.", "Kendisi uzatmaz, karar senin."],
+    [(x) => /gold|altın|offer|sale|discount|indirim|kampanya|teklif|bonus|angebot/i.test(x), "ALTIN, indirim ya da kampanya duyurusu.", "Altın satın almaz."],
+    [(x) => /email|e-mail|e-posta|password|şifre|verify|doğrula/i.test(x), "HESAP ya da e-posta hakkında duyuru.", "Dokunmaz. Şifreni kimseye verme."],
+    [(x) => /tournament|event|etkinlik|turnuva|special|christmas|noel|new year|yılbaşı|easter|halloween/i.test(x), "ÖZEL ETKİNLİK duyurusu.", "Bir şey yapmaz, istersen Claude'a at."],
+    [(x) => /server|round|game ?world|sunucu|oyun dünya|spielwelt/i.test(x), "OYUN DÜNYASI (sunucu) hakkında duyuru.", "Bir şey yapmaz."],
+  ];
+  const newsTr = (x) => { const h = NEWST.find((r) => r[0](x)); return h ? { m: h[1], b: h[2], ok: 1 } : { m: "Bu yazıyı tanımadım.", b: "Bir şey yapmadım. Yazıyı Claude'a at, Türkçesini söylesin ve bana öğretsin.", ok: 0 }; };
+  const newsKey = (x) => x.replace(/\d+:\d{2}:\d{2}/g, "#").toLowerCase(); // geri sayım her saniye değişir
+  const newsWhen = (x, off) => newsDates(x, off).map((t) => stamp(t)).join(" ve ");
+  let newsAt = 0;
+  function newsRead() {
+    if (now() - newsAt < 15000) return; newsAt = now();
+    const A = newsItems(); if (!A.length) return;
+    const N = DB.run.news || [], off = srvOff();
+    for (const { e, x } of A) {
+      const k = newsKey(x); let o = N.find((n) => n.k === k);
+      if (!o) {
+        const r = newsTr(x), w = newsWhen(x, off); o = { k, x, t: now(), w };
+        mutate((d) => { d.run.news = (d.run.news || []).filter((n) => n.k !== k).concat([o]).slice(-25); });
+        log(r.ok ? "ok" : "warn", "📢 YENİ OYUN DUYURUSU: " + r.m + (w ? " Senin saatinle: " + w + "." : "") + " Betty: " + r.b + " | Oyundaki yazı: “" + x + "”");
+        tell("📢 Oyun duyurusu", r.m + (w ? " (" + w + ")" : "") + " · " + r.b, "betty-news-" + now());
+      }
+      if (now() - o.t < 60 * MIN) { e.style.outline = "3px solid #facc15"; e.style.outlineOffset = "2px"; } // ilk 1 saat yazının yeri sarı çerçeveli
+    }
+  }
+  function viewNews(b) {
+    b.appendChild(tap(el("div", "display:inline-block;padding:6px 12px;border-radius:10px;background:#334155;font-weight:700;font-size:12px;margin-bottom:8px", "‹ Günlük"), () => { ui.view = "log"; render(); }));
+    b.appendChild(el("div", "font-weight:800;font-size:15px;margin:0 4px 4px", "📢 Oyun duyuruları"));
+    b.appendChild(el("div", "font-size:12px;color:#94a3b8;margin:0 4px 8px", "Yeri: oyun ekranının SOL tarafında, “Bilgi Kutusu” (İngilizcede “Info box”). Yeni gelen yazı orada 1 saat sarı çerçeveli durur."));
+    const L = (DB.run.news || []).slice().reverse(), on = newsItems().map((o) => newsKey(o.x));
+    if (!L.length) b.appendChild(el("div", "font-size:13px;color:#94a3b8", "Henüz duyuru okunmadı."));
+    for (const n of L) {
+      const r = newsTr(n.x), c = el("div", C.card), p = (h, t, s) => { const q = el("div", "font-size:13px;margin-top:6px;" + (s || "")); q.appendChild(el("div", "font-size:11px;color:#94a3b8;font-weight:700", h)); q.appendChild(el("div", "", t)); c.appendChild(q); };
+      c.appendChild(el("div", "font-size:12px;font-weight:800;color:" + (on.indexOf(n.k) >= 0 ? "#86efac" : "#94a3b8"), "Görüldü: " + stamp(n.t) + (on.indexOf(n.k) >= 0 ? " · şu an oyunda duruyor" : "")));
+      p("OYUNDAKİ YAZI", "“" + n.x + "”", "color:#cbd5e1"); p("TÜRKÇESİ", r.m, r.ok ? "color:#86efac" : "color:#fcd34d"); if (n.w) p("TARİH (SENİN SAATİNLE)", n.w); p("BETTY NE YAPIYOR", r.b); b.appendChild(c);
+    }
+    if (L.length) b.appendChild(btn("📋 Duyuruları kopyala (Claude'a atmak için)", "#0369a1", async () => { const tx = "OYUN DUYURULARI " + HOST + " " + VER + "\n" + L.map((n) => stamp(n.t) + " | " + n.x).join("\n"); try { await navigator.clipboard.writeText(tx); alert("Kopyalandı. Sohbete yapıştır."); } catch (e) { const ta = el("textarea", "width:100%;box-sizing:border-box;height:160px;font-size:12px;margin-top:8px"); ta.value = tx; b.appendChild(ta); } }, "margin-top:8px"));
   }
   // Oyuncu köyüne nüfusa göre asker: 100'e kadar 2, 150'ye kadar 3, üstüne 4. Dolu dönen köye rapordan öğrenilen kadar artar
   const popN = (p) => (!p || p <= 100 ? 2 : p <= 150 ? 3 : 4);
@@ -5751,6 +5809,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   async function tick() {
     haveLockCached = haveLock();
     try { truceRead(); } catch (e) { /* yok */ }
+    try { newsRead(); } catch (e) { /* yok */ }
     // Her durumda: açık sayfayı oku (gözlem)
     try { absorb(document, true); } catch (e) { lastSay = "Okuma hatası: " + e.message; }
     await heroPoll();
@@ -6009,7 +6068,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     panel.appendChild(body);
     if (!DB.run.setupDone) ui.view = "setup";
     const vk = ui.view + ":" + (ui.vdid || ""), top0 = ui.scr && ui.scr.k === vk ? ui.scr.y : 0;
-    ({ setup: viewSetup, atk: viewAtk, atkedit: viewAtkEdit, stats: viewStats, book: viewBook, map: viewMap, home: viewHome, vil: viewVdet, log: viewLog, set: viewSettings, plan: viewPlan, troops: viewTroops, exp: viewExp, find: viewFind, lists: viewLists }[ui.view] || viewHome)(body);
+    ({ setup: viewSetup, atk: viewAtk, atkedit: viewAtkEdit, stats: viewStats, book: viewBook, news: viewNews, map: viewMap, home: viewHome, vil: viewVdet, log: viewLog, set: viewSettings, plan: viewPlan, troops: viewTroops, exp: viewExp, find: viewFind, lists: viewLists }[ui.view] || viewHome)(body);
     body.scrollTop = top0; ui.scr = { k: vk, y: top0 }; body.addEventListener("scroll", () => { ui.scr = { k: vk, y: body.scrollTop }; }, { passive: true });
     uiSave(); renderBubble();
   }
@@ -6424,6 +6483,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
     ptBusy = false; render();
   }
   function viewLog(b) {
+    b.appendChild(btn("📢 Oyun duyuruları" + ((DB.run.news || []).length ? " (" + DB.run.news.length + ")" : ""), "#b45309", () => { ui.view = "news"; render(); }, "margin-bottom:8px"));
     b.appendChild(btn("📓 Betty'nin defteri: neler öğrendi?", "#7c3aed", () => { ui.back = "log"; ui.view = "book"; render(); }, "margin-bottom:8px"));
     b.appendChild(btn(ptBusy ? "🔎 Sayfa testi sürüyor…" : "🔎 Sayfa testi (Betty neyi okuyabiliyor?)", "#0369a1", () => { pageTest(); render(); }, "margin-bottom:10px"));
     const L = DB.log.slice().reverse();
