@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Betty 7
-// @version      7.44.8
+// @version      7.44.9
 // @description  Travian yardımcı bot
 // @downloadURL  https://yahuda1976.github.io/betty7.user.js
 // @updateURL    https://yahuda1976.github.io/betty7.user.js
@@ -53,7 +53,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   if (window.__betty7) return;
   window.__betty7 = true;
 
-  const VER = "7.44.8";
+  const VER = "7.44.9";
   const HOST = location.host;
   const KEY = "betty7:" + HOST;
   const LOCK = KEY + ":lock";
@@ -1659,7 +1659,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   const popN = (p) => (!p || p <= 100 ? 2 : p <= 150 ? 3 : 4);
   const firstN = (o) => (o.kind === "inact" ? Math.max(cfg().orMin, popN(o.pop)) : cfg().orEmpty);
   const sendN = (o, did) => { let l = (o.nNext || {})[did];
-    if (o.kind === "inact" && l && !o.fx && o.rt != null && (o.rn || 0) >= 2 && o.hit && !o.hit.m && DB.villages[did] && DB.villages[did].x != null) { const u = (o.su || {})[did] || 4, e = rateLoot(o, travelMin(u, dist(o, DB.villages[did]), did)); l = Math.max(1, Math.min(l * 3, Math.ceil((e * 1.1) / ((ustat(u) || {}).p || 50) - 0.25))); } // 7.43: birikene göre
+    if (o.kind === "inact" && l && !o.fx && o.hit && !o.hit.m && DB.villages[did] && DB.villages[did].x != null) { const u = (o.su || {})[did] || 4, e = rateLoot(o, travelMin(u, dist(o, DB.villages[did]), did)); l = Math.max(1, Math.min(l * 3, Math.ceil((e * 1.1) / ((ustat(u) || {}).p || 50) - 0.25))); } // 7.43: birikene göre
     return Math.max(o.wallN || 0, o.kind === "inact" ? firstN(o) : cfg().orMin, (o.fx && l ? Math.min(l, 10) : l) || firstN(o)); };
   // 7.22: boş köyün de savunması var (sur + köşk/saray). Raporda "savaş gücü" olarak yazar. Oyunun formülü: yağmada kayıp = n·x/(1+x), x = (savunma/saldırı)^1,5.
   // Ölü sayısı yarımın altına inince kimse ölmez: n > 4·(savunma/birliğin gücü)^3
@@ -1719,6 +1719,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
       if ((!pk && stopped(ina)) || (ina && ((OAS.guard || {})[k] || 0) > now())) continue;
       if (truce()) { const S = USPD[tribe()] || USPD[3], near = d <= c.infR, sp = Math.min(...[1, 2, 3, 4, 5, 6].filter((u) => raidOk(u) && (near || !ustat(u).inf)).map((u) => S[u - 1]).concat(near ? [S[1]] : [])); const w = d / ((isFinite(sp) ? sp : 7) * TSPD) * 60 * MIN; if (truceHit(now() + w) || truceHit(now() + w + 3 * MIN) || truceHit(now())) continue; }
       const last = Math.max(0, ...Object.values(o.last || {})); // aynı hedefe iki köyden üst üste gidilmez
+      if (!pk && ina && inWait(o)) continue;
       if (!pk && now() - last < (ina ? inGap(o, idle, pe) : every || c.orEvery) * MIN) continue; // 7.43: köyün saatlik kazancına göre
       if (!pk && (o.pause || 0) > now()) continue;
       out.push(Object.assign({ k, d }, o));
@@ -1872,7 +1873,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // Bir dahaki sefere kaç asker: dolu döndüyse O RAPORDAKİ askerin 2 katı (yolda daha kalabalık bir sefer olabilir), değilse gelene yetecek kadar
   function nextN(r, u, n, old) {
     const p = Math.max(1, (ustat(u) || {}).p || 50), cap = r.cap || n * p; if (!cap) return cfg().orEmpty;
-    if (r.total >= cap * 0.95) return Math.max(1, Math.round(cap / p)) * 2;
+    if (r.total >= cap * 0.95) { const q = Math.max(1, Math.round(cap / p)); return q < 32 ? q * 2 : Math.ceil(q * 1.5); } // büyük orduda ikiye katlamak yerine bir buçuk kat
     return Math.ceil((Math.max(r.total, old > r.total && old < r.total * 3 ? (old + r.total) / 2 : 0) * 1.15) / p);
   }
   // 7.43: SAATLİK KAZANÇ. Köy iki sefer arasında ne kadar biriktiriyor? L.rt: saatte kaynak, L.hit: son varış, L.hit.m: içeride mal kaldı (dolu dönüldü)
@@ -1880,19 +1881,23 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   function rateAdd(L, r, u, n) {
     if (L.kind !== "inact" || !r.at) return; const p = (ustat(u) || {}).p || 50, cap = r.cap || n * p, full = !!cap && r.total >= cap * 0.95, o = L.hit, pv = o ? Math.max(o.at, ...(L.ar || []).filter((a) => a < r.at - 90000)) : 0, h = o ? (r.at - pv) / 3600000 : 0; // arada raporu okunmamış sefer varsa onun varışından sayılır
     if (o && h <= 0.02) return;
-    if (o && h < 12) { const x = r.total / h; L.rt = Math.round(full ? Math.max(L.rt || 0, x * 1.3) : o.m ? (L.rt ? Math.min(L.rt, x) : x * 0.6) : L.rt != null ? L.rt * 0.5 + x * 0.5 : x); L.rn = (L.rn || 0) + 1; }
+    // 7.44.9: önceki sefer dolu döndüyse (içeride mal kaldıysa) bu gelen mal ESKİ BİRİKİNTİDİR, köyün hızı sayılmaz. Hız sadece boşaltılmış köyden öğrenilir
+    if (o && h < 12) { const x = r.total / h; if (o.m) { if (L.rt != null && (x > L.rt || !full)) L.rt = Math.round(x < L.rt ? x : L.rt + (x - L.rt) * 0.4); } else { L.rt = Math.round(full ? Math.max(L.rt || 0, x * 1.15) : L.rt != null ? (x < L.rt ? L.rt * 0.3 + x * 0.7 : L.rt * 0.5 + x * 0.5) : x); L.rn = (L.rn || 0) + 1; } }
     L.hit = { at: r.at, m: full ? 1 : 0 };
   }
+  const rtOf = (o) => (o.rt != null ? o.rt : 200 * SPEED); // hızı daha bilinmeyen, boşaltılmış köy: ortalama küçük bir köy sayılır, az askerle ölçülür
+  // Son sefer hakkında daha haber yok (yolda ya da raporu okunmadı): böyle köye üst üste ikinci dalga gitmez
+  const inWait = (o) => (!o.hit || o.hit.m || !(o.rn > 0)) && (o.ar || []).some((a) => a > now() - 12 * MIN && a > (o.hit ? o.hit.at + 90000 : 0));
   // Varınca orada ne kadar mal olur (yoldaki seferler de hesaba katılır). null: daha bilinmiyor
   function rateLoot(o, tmin) {
-    if (o.rt == null || !o.hit) return null; let b = o.hit.at; for (const d in o.last || {}) { const v = DB.villages[d]; if (v && v.x != null) b = Math.max(b, o.last[d] + travelMin((o.su || {})[d] || 4, dist(o, v), d) * MIN); }
-    return o.rt * Math.max(0, Math.min(24, (now() + tmin * MIN - b) / 3600000));
+    if (!o.hit) return null; let b = o.hit.at; for (const d in o.last || {}) { const v = DB.villages[d]; if (v && v.x != null) b = Math.max(b, o.last[d] + travelMin((o.su || {})[d] || 4, dist(o, v), d) * MIN); }
+    return rtOf(o) * Math.max(0, Math.min(24, (now() + tmin * MIN - b) / 3600000));
   }
   const inFast = () => { const S = USPD[tribe()] || USPD[3]; let b = 0; for (let u = 1; u <= 6; u++) if (raidOk(u) && !ustat(u).inf && (!b || S[u - 1] > S[b - 1])) b = u; return b || 1; };
   // İki sefer arası: en az asker dolu dönecek kadar mal birikince. Zengin köye 5 dakikada bir, boş köye 3 saatte bir (evde asker yatıyorsa saatte bir)
   function inGap(o, idle, pe) {
-    if (o.rt == null || !o.hit) return o.loot != null && o.loot < 15 ? Math.max(60, pe) : pe; if (o.hit.m) return 5;
-    const want = Math.max(2, cfg().orMin) * ((ustat(inFast()) || {}).p || 50) * (idle >= 60 ? 0.5 : 0.9); return Math.max(5, Math.min(idle >= 60 ? 60 : 180, (want / Math.max(1, o.rt)) * 60));
+    if (!o.hit) return o.loot != null && o.loot < 15 ? Math.max(60, pe) : pe; if (o.hit.m) return 5;
+    const want = Math.max(2, cfg().orMin) * ((ustat(inFast()) || {}).p || 50) * (idle >= 60 ? 0.5 : 0.9); return Math.max(5, Math.min(idle >= 60 ? 60 : 180, (want / Math.max(1, rtOf(o))) * 60));
   }
   // Asker başına dakikada kazanç: sıra buna göre. Bilinmeyen hedef yarı dolu sayılır, denenince gerçeği öğrenilir
   function raidEff(o) {
@@ -6526,6 +6531,7 @@ try { window.__b7start = Date.now(); } catch (e) { /* yok */ }
   // 7.26: zaten bizim planın doğru aşamasında olan köyler "Baştan sona"ya geçer; başka plan seçili köye dokunulmaz
   if (!DB.run.mig7260) { const L = []; for (const did in DB.villages) { const v = DB.villages[did]; if (v.x != null && ["baskent", "besle", "yenikoy", "kultur"].indexOf(v.plan) >= 0 && stageOf(v) === v.plan) L.push(did); } mutate((d) => { for (const k of L) d.villages[k].plan = "oto"; d.run.mig7260 = 1; }); if (L.length) log("info", "🏁 " + L.map((k) => DB.villages[k].name || k).join(", ") + ": plan \"Baştan sona\" oldu, yapılan iş aynı"); }
   if (!DB.run.mig7411) { for (const k in OAS.list) { const o = OAS.list[k]; if (Object.values(o.nNext || {}).some((x) => x >= 8)) o.fx = 1; } saveOas(); BOOK.roll = null; BOOK.tm = {}; BOOK.rb = {}; saveBook(); mutate((d) => { d.run.mig7411 = 1; d.run.bookNext = 0; }); }
+  if (!DB.run.mig7449) { for (const k in OAS.list) { const o = OAS.list[k]; if (o.kind === "inact") { delete o.rt; delete o.rn; if (o.hit) o.hit.m = 0; } } saveOas(); mutate((d) => { d.run.mig7449 = 1; }); log("info", "📐 Köylerin saatlik kazancı baştan öğreniliyor: eski birikinti artık köyün hızı sanılmayacak"); }
   if (!DB.run.mig7446) mutate((d) => { d.run.mig7446 = 1; for (const k in d.villages) if (d.villages[k].settleTo) d.villages[k].settleNext = 0; });
   if (!DB.run.mig7440) mutate((d) => { d.run.mig7440 = 1; d.cfg.tsOn = true; for (const k in d.villages) d.villages[k].buildNext = 0; });
   if (!DB.run.mig7430) { // eski toplamlar yanlış okumalı: yedeği alınır, sayım baştan başlar. Yedek alınamazsa hiçbir şey silinmez
